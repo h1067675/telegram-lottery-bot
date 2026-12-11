@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/spf13/viper"
 )
@@ -56,7 +57,7 @@ func MustLoad() *Config {
 	cfg := &Config{
 		App: AppConfig{
 			Env:  viper.GetString("APP_ENV"),
-			Port: viper.GetString("APP_PORT"),
+			Port: getEnvWithDefault("PORT", viper.GetString("APP_PORT")), // Railway задает PORT
 			Log:  viper.GetString("LOG_LEVEL"),
 		},
 		DB: DBConfig{
@@ -95,4 +96,12 @@ func (c *DBConfig) DSN() string {
 
 func (c *RedisConfig) Addr() string {
 	return fmt.Sprintf("%s:%s", c.Host, c.Port)
+}
+
+// getEnvWithDefault возвращает значение из ENV, если оно задано, иначе default
+func getEnvWithDefault(envKey, defaultValue string) string {
+	if v := os.Getenv(envKey); v != "" {
+		return v
+	}
+	return defaultValue
 }

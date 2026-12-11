@@ -28,7 +28,13 @@ func New(cfg config.AppConfig, miniAppURL string, botToken string, spinHandler *
 
 	// CORS для Mini App
 	router.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{miniAppURL, "http://localhost:5173", "http://localhost:4173"},
+		AllowedOrigins: []string{
+			miniAppURL,                    // из .env
+			"https://h1067675.github.io",  // GitHub Pages (фронтенд)
+			"https://h1067675.github.io/", // с слешем
+			"http://localhost:5173",       // локальная разработка
+			"http://localhost:4173",
+		},
 		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Content-Type", "X-Telegram-Init-Data", "X-Dev-Telegram-Id"},
 		AllowCredentials: true,
