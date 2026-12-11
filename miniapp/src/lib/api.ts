@@ -1,7 +1,8 @@
 import axios from 'axios';
 
-// 1. Экспортируем типы, которые ожидает Wheel.tsx (это и вызывало ошибку!)
+// 1. Экспортируем типы, которые ожидает Wheel.tsx
 export interface Sector {
+  id: number;              // <-- ДОБАВЛЕНО: ID сектора из базы данных
   position: number;
   prize_name: string;
   is_free_spin: boolean;
