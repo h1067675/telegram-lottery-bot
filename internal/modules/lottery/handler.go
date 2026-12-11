@@ -233,7 +233,7 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *tgbotapi.Message) 
 		// Добавляем кнопку для открытия Mini App (только для активных лотерей)
 		if l.Status == domain.StatusActive && l.SpinsLeft > 0 {
 			// URL Mini App с параметром lottery_id
-			miniAppURL := fmt.Sprintf("https://username.github.io/telegram-lottery-bot/?lottery_id=%s", l.ID.String())
+			miniAppURL := fmt.Sprintf("https://h1067675.github.io/telegram-lottery-bot/?lottery_id=%s", l.ID.String())
 			buttons = append(buttons, tgbotapi.NewInlineKeyboardButtonURL(
 				fmt.Sprintf("🎡 Крутить #%s", l.DeepLinkToken[:6]),
 				miniAppURL,
