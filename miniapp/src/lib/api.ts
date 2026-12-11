@@ -1,8 +1,7 @@
 import axios from 'axios';
 
-// 1. Экспортируем типы, которые ожидает Wheel.tsx
 export interface Sector {
-  id: number;              // <-- ДОБАВЛЕНО: ID сектора из базы данных
+  id: number;
   position: number;
   prize_name: string;
   is_free_spin: boolean;
@@ -18,24 +17,31 @@ export interface SpinResponse {
 }
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-const api = axios.create({ baseURL: API_BASE });
+
+const api = axios.create({
+  baseURL: API_BASE,
+});
 
 api.interceptors.request.use((config) => {
-  // 🚨 ЯДЕРНЫЙ ВАРИАНТ: Жестко прошиваем ваш ID, чтобы обойти все проблемы кэша и SDK
-  const forcedId = '51867202'; 
+  // Пытаемся получить initData из Telegram WebApp SDK
+  // @ts-ignore
+  const tg = window.Telegram?.WebApp;
   
-  config.headers['X-Dev-Telegram-Id'] = forcedId;
-  
-  console.log('💥 [ЯДЕРНЫЙ ТЕСТ] Отправляем жестко заданный X-Dev-Telegram-Id:', forcedId);
-  console.log('💥 [ЯДЕРНЫЙ ТЕСТ] API_BASE:', API_BASE);
+  if (tg && tg.initData && tg.initData.length > 0) {
+    config.headers['X-Telegram-Init-Data'] = tg.initData;
+  } else {
+    // Запасной вариант для локальной разработки (если задан в .env.development)
+    const devId = import.meta.env.VITE_DEV_TELEGRAM_ID;
+    if (devId) {
+      config.headers['X-Dev-Telegram-Id'] = devId;
+    }
+  }
 
   return config;
 });
 
 export const fetchSectors = async (lotteryId: string) => {
-  // Добавляем случайный параметр, чтобы сломать кэш браузера на уровне запроса
-  const cacheBuster = new Date().getTime();
-  const response = await api.get(`/api/sectors?lottery_id=${lotteryId}&_t=${cacheBuster}`);
+  const response = await api.get(`/api/sectors?lottery_id=${lotteryId}`);
   return response.data;
 };
 

@@ -16,8 +16,23 @@ function shuffleArray<T>(array: T[]): T[] {
   return shuffled;
 }
 
+// --- Вспомогательные функции для текста ---
+
+// Динамический размер шрифта в зависимости от длины текста
+const getFontSize = (text: string) => {
+  const len = text.length;
+  if (len <= 6) return 16;      // Очень короткие: крупный текст
+  if (len <= 12) return 13;     // Короткие: средний текст
+  if (len <= 20) return 10;     // Средние: стандартный текст
+  return 8;                     // Длинные: мелкий текст, чтобы гарантированно влезть
+};
+
+// Безопасная обрезка слишком длинных названий
+const truncateText = (text: string, maxLength: number = 20) => {
+  return text.length > maxLength ? text.substring(0, maxLength) + '...' : text;
+};
+
 export function Wheel({ lotteryId }: WheelProps) {
-  // Удалили sectors и setSectors, оставили только shuffledSectors
   const [shuffledSectors, setShuffledSectors] = useState<Sector[]>([]);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
@@ -28,7 +43,7 @@ export function Wheel({ lotteryId }: WheelProps) {
   useEffect(() => {
     fetchSectors(lotteryId)
       .then((data) => {
-        setShuffledSectors(shuffleArray(data)); // Сразу сохраняем перемешанный массив
+        setShuffledSectors(shuffleArray(data));
       })
       .catch(() => setError('Не удалось загрузить сектора'));
   }, [lotteryId]);
@@ -39,6 +54,7 @@ export function Wheel({ lotteryId }: WheelProps) {
 
   const sectorPaths = useMemo(() => {
     return shuffledSectors.map((sector, i) => {
+      // 1. Рисуем сектор
       const startAngle = (i * sectorAngle - 90) * (Math.PI / 180);
       const endAngle = ((i + 1) * sectorAngle - 90) * (Math.PI / 180);
       const x1 = radius + radius * Math.cos(startAngle);
@@ -48,11 +64,20 @@ export function Wheel({ lotteryId }: WheelProps) {
       const largeArc = sectorAngle > 180 ? 1 : 0;
       const path = `M ${radius} ${radius} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z`;
 
-      const textAngle = i * sectorAngle + sectorAngle / 2;
-      const textLen = sector.prize_name.length;
-      const fontSize = textLen > 14 ? 10 : textLen > 9 ? 12 : 14;
+      // 2. Рассчитываем позицию и поворот текста
+      const textAngleRad = (i * sectorAngle + sectorAngle / 2 - 90) * (Math.PI / 180);
+      // 0.55 означает, что текст центрируется на 55% пути от центра к краю. 
+      // В сочетании с крупным шрифтом это создает эффект "от центра до края".
+      const textRadius = radius * 0.55; 
+      const tx = radius + textRadius * Math.cos(textAngleRad);
+      const ty = radius + textRadius * Math.sin(textAngleRad);
+      const rotationDeg = (textAngleRad * 180) / Math.PI + 90;
 
-      return { path, sector, textAngle, fontSize };
+      // 3. Применяем динамический размер и обрезку
+      const safeText = truncateText(sector.prize_name);
+      const fontSize = getFontSize(safeText);
+
+      return { path, sector, tx, ty, rotationDeg, fontSize, safeText };
     });
   }, [shuffledSectors, sectorAngle, radius]);
 
@@ -88,6 +113,7 @@ export function Wheel({ lotteryId }: WheelProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '20px' }}>
       <div style={{ position: 'relative', width: size, height: size }}>
+        {/* Стрелка-указатель */}
         <div style={{
           position: 'absolute',
           top: -10,
@@ -114,21 +140,23 @@ export function Wheel({ lotteryId }: WheelProps) {
             <g key={i}>
               <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
               
-              {/* Текст по радиусу: от центра к краю */}
-              <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.5}) rotate(-90)`}>
-                <text
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  fontSize={item.fontSize}
-                  fontWeight="bold"
-                  fill="#333"
-                  style={{ textShadow: '0px 1px 2px rgba(255,255,255,0.8)' }}
-                >
-                  {item.sector.prize_name.length > 16 
-                    ? item.sector.prize_name.slice(0, 15) + '…' 
-                    : item.sector.prize_name}
-                </text>
-              </g>
+              {/* Текст по радиусу с динамическим размером */}
+              <text
+                x={item.tx}
+                y={item.ty}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                transform={`rotate(${item.rotationDeg}, ${item.tx}, ${item.ty})`}
+                fontSize={item.fontSize}
+                fontWeight="bold"
+                fill="#333"
+                style={{ 
+                  textShadow: '0px 1px 3px rgba(255,255,255,0.9)', // Усиленная тень для читаемости на любых цветах
+                  pointerEvents: 'none' 
+                }}
+              >
+                {item.safeText}
+              </text>
             </g>
           ))}
         </svg>
