@@ -17,7 +17,7 @@ function shuffleArray<T>(array: T[]): T[] {
 }
 
 export function Wheel({ lotteryId }: WheelProps) {
-  const [sectors, setSectors] = useState<Sector[]>([]);
+  // Удалили sectors и setSectors, оставили только shuffledSectors
   const [shuffledSectors, setShuffledSectors] = useState<Sector[]>([]);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
@@ -28,8 +28,7 @@ export function Wheel({ lotteryId }: WheelProps) {
   useEffect(() => {
     fetchSectors(lotteryId)
       .then((data) => {
-        setSectors(data);
-        setShuffledSectors(shuffleArray(data));
+        setShuffledSectors(shuffleArray(data)); // Сразу сохраняем перемешанный массив
       })
       .catch(() => setError('Не удалось загрузить сектора'));
   }, [lotteryId]);
