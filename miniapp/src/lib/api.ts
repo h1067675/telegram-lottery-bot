@@ -19,23 +19,46 @@ export interface SpinResponse {
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const api = axios.create({ baseURL: API_BASE });
 
-api.interceptors.request.use((config) => {
-  // Приводим window к any, чтобы TypeScript не ругался на отсутствие свойства Telegram
-  const tg = (window as any).Telegram?.WebApp;
+// Функция для извлечения initData из URL (работает в Telegram Web/Desktop/Mobile)
+function getInitDataFromUrl(): string {
+  const params = new URLSearchParams(window.location.search);
+  
+  // Telegram Web передает initData в параметре tgWebAppData
+  const tgWebAppData = params.get('tgWebAppData');
+  if (tgWebAppData) {
+    return tgWebAppData;
+  }
+  
+  // Альтернативный вариант: initData может быть в hash
+  const hash = window.location.hash.substring(1);
+  const hashParams = new URLSearchParams(hash);
+  const initDataFromHash = hashParams.get('tgWebAppData');
+  if (initDataFromHash) {
+    return initDataFromHash;
+  }
+  
+  return '';
+}
 
-  if (tg && tg.initData && tg.initData.length > 0) {
-    config.headers['X-Telegram-Init-Data'] = tg.initData;
-    console.log('✅ [API] Успех: отправляем реальный X-Telegram-Init-Data');
+api.interceptors.request.use((config) => {
+  // 1. Пытаемся получить initData из URL (самый надежный способ для Web)
+  let initData = getInitDataFromUrl();
+  
+  // 2. Если не получилось, пробуем window.Telegram.WebApp (для Desktop/Mobile)
+  if (!initData) {
+    const tg = (window as any).Telegram?.WebApp;
+    if (tg && tg.initData) {
+      initData = tg.initData;
+    }
+  }
+
+  if (initData && initData.length > 0) {
+    config.headers['X-Telegram-Init-Data'] = initData;
+    console.log('✅ [API] Успех: отправляем initData (длина:', initData.length, ')');
   } else {
-    console.error('❌ [API] КРИТИЧЕСКАЯ ОШИБКА: initData отсутствует!');
-    console.error('1. Убедитесь, что приложение открыто ВНУТРИ Telegram (Desktop или Mobile).');
-    console.error('2. В обычном браузере (Chrome/Safari) это работать не будет.');
-    
-    // То же самое приведение типа здесь
-    console.log('Отладка window:', (window as any).Telegram);
-    
-    // Принудительно прерываем запрос, чтобы не спамить бэкенд невалидными запросами
-    throw new Error('Telegram WebApp initData not found. Please open this app inside Telegram.');
+    console.error('❌ [API] ОШИБКА: initData не найден ни в URL, ни в window.Telegram');
+    console.log('Текущий URL:', window.location.href);
+    console.log('Платформа:', (window as any).Telegram?.WebApp?.platform || 'unknown');
   }
 
   return config;
