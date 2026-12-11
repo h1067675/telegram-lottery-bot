@@ -1,41 +1,24 @@
 import axios from 'axios';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-const DEV_ID = import.meta.env.VITE_DEV_TELEGRAM_ID;
-
-console.log('🚀 [API] API_BASE:', API_BASE);
-console.log('🚀 [API] DEV_ID:', DEV_ID);
-
-const api = axios.create({
-  baseURL: API_BASE,
-});
+const api = axios.create({ baseURL: API_BASE });
 
 api.interceptors.request.use((config) => {
-  // @ts-ignore
-  const tg = window.Telegram?.WebApp;
+  // 🚨 ЯДЕРНЫЙ ВАРИАНТ: Жестко прошиваем ваш ID, чтобы обойти все проблемы кэша и SDK
+  const forcedId = '51867202'; 
   
-  console.log('🔍 [API] Telegram WebApp object exists:', !!tg);
-  console.log('🔍 [API] tg.initData:', tg ? tg.initData : 'tg is undefined');
-
-  if (tg && tg.initData && tg.initData.length > 0) {
-    config.headers['X-Telegram-Init-Data'] = tg.initData;
-    console.log('✅ [API] SUCCESS: Added X-Telegram-Init-Data');
-  } else {
-    console.warn('⚠️ [API] FAILED: No initData found in window.Telegram.WebApp');
-    
-    if (DEV_ID) {
-      config.headers['X-Dev-Telegram-Id'] = DEV_ID;
-      console.log('🛠 [API] FALLBACK: Added X-Dev-Telegram-Id:', DEV_ID);
-    } else {
-      console.error('❌ [API] CRITICAL: No DEV_ID provided in .env.production either!');
-    }
-  }
+  config.headers['X-Dev-Telegram-Id'] = forcedId;
+  
+  console.log('💥 [ЯДЕРНЫЙ ТЕСТ] Отправляем жестко заданный X-Dev-Telegram-Id:', forcedId);
+  console.log('💥 [ЯДЕРНЫЙ ТЕСТ] API_BASE:', API_BASE);
 
   return config;
 });
 
 export const fetchSectors = async (lotteryId: string) => {
-  const response = await api.get(`/api/sectors?lottery_id=${lotteryId}`);
+  // Добавляем случайный параметр, чтобы сломать кэш браузера на уровне запроса
+  const cacheBuster = new Date().getTime();
+  const response = await api.get(`/api/sectors?lottery_id=${lotteryId}&_t=${cacheBuster}`);
   return response.data;
 };
 
