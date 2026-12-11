@@ -28,6 +28,13 @@ func TelegramAuthMiddleware(botToken string, log *slog.Logger) func(http.Handler
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			log.Info("DEBUG HEADERS",
+				"path", r.URL.Path,
+				"X-Telegram-Init-Data", r.Header.Get("X-Telegram-Init-Data"),
+				"X-Dev-Telegram-Id", r.Header.Get("X-Dev-Telegram-Id"),
+				"Origin", r.Header.Get("Origin"),
+			)
+
 			initData := r.Header.Get("X-Telegram-Init-Data")
 			if initData == "" {
 				// В dev-режиме разрешаем тестовый заголовок

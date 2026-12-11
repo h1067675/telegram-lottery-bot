@@ -1,68 +1,46 @@
 import axios from 'axios';
-import { retrieveLaunchParams } from '@telegram-apps/sdk';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+
+console.log('🚀 ТЕКУЩИЙ API_BASE:', API_BASE);
+console.log('🚀 Значение из ENV:', import.meta.env.VITE_API_URL);
 
 const api = axios.create({
   baseURL: API_BASE,
 });
 
-// Добавляем Telegram initData в заголовки
 api.interceptors.request.use((config) => {
-  try {
-    const lp = retrieveLaunchParams();
-    if (lp.initData) {
-      config.headers['X-Telegram-Init-Data'] = lp.initData;
-    }
-  } catch (e) {
-    // В dev-режиме (вне Telegram) используем тестовый заголовок
+  // @ts-ignore - обращаемся к глобальному объекту Telegram, который внедряет сам Telegram
+  const tg = window.Telegram?.WebApp;
+  
+  if (tg && tg.initData) {
+    config.headers['X-Telegram-Init-Data'] = tg.initData;
+    console.log('✅ Отправляем реальный X-Telegram-Init-Data');
+  } else {
+    console.warn('⚠️ Telegram WebApp initData не найден. Проверьте, открыто ли приложение внутри Telegram.');
+    
+    // Запасной вариант для тестов в обычном браузере (если задан в .env.production)
     const devId = import.meta.env.VITE_DEV_TELEGRAM_ID;
     if (devId) {
       config.headers['X-Dev-Telegram-Id'] = devId;
+      console.log('✅ Отправляем запасной X-Dev-Telegram-Id:', devId);
     }
   }
+
   return config;
 });
 
-export interface Sector {
-  id: number;
-  position: number;
-  prize_name: string;
-  is_free_spin: boolean;
-}
+export const fetchSectors = async (lotteryId: string) => {
+  const response = await api.get(`/api/sectors?lottery_id=${lotteryId}`);
+  return response.data;
+};
 
-export interface SpinResponse {
-  spin_id: number;
-  target_angle: number;
-  prize_name: string;
-  is_free_spin: boolean;
-  spins_left: number;
-}
+export const doSpin = async (lotteryId: string) => {
+  const response = await api.post(`/api/spin`, { lottery_id: lotteryId });
+  return response.data;
+};
 
-export async function fetchSectors(lotteryId: string): Promise<Sector[]> {
-  const res = await api.get<Sector[]>('/api/sectors', {
-    params: { lottery_id: lotteryId },
-  });
-  return res.data;
-}
-
-export async function doSpin(lotteryId: string): Promise<SpinResponse> {
-  const res = await api.post<SpinResponse>('/api/spin', {
-    lottery_id: lotteryId,
-  });
-  return res.data;
-}
-
-export async function confirmSpin(spinId: number, landedSectorId: number): Promise<void> {
-  await api.post('/api/spin/confirm', {
-    spin_id: spinId,
-    landed_sector_id: landedSectorId,
-  });
-}
-
-export async function fetchSpinsLeft(lotteryId: string): Promise<number> {
-  const res = await api.get<{ spins_left: number }>('/api/spins_left', {
-    params: { lottery_id: lotteryId },
-  });
-  return res.data.spins_left;
-}
+export const confirmSpin = async (spinId: number, sectorId: number) => {
+  const response = await api.post(`/api/spin/confirm`, { spin_id: spinId, sector_id: sectorId });
+  return response.data;
+};
