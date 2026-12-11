@@ -16,15 +16,13 @@ function shuffleArray<T>(array: T[]): T[] {
   return shuffled;
 }
 
-// --- Вспомогательные функции для текста ---
-
 // Динамический размер шрифта в зависимости от длины текста
 const getFontSize = (text: string) => {
   const len = text.length;
-  if (len <= 6) return 16;      // Очень короткие: крупный текст
-  if (len <= 12) return 13;     // Короткие: средний текст
-  if (len <= 20) return 10;     // Средние: стандартный текст
-  return 8;                     // Длинные: мелкий текст, чтобы гарантированно влезть
+  if (len <= 6) return 16;
+  if (len <= 12) return 13;
+  if (len <= 20) return 10;
+  return 8;
 };
 
 // Безопасная обрезка слишком длинных названий
@@ -54,7 +52,7 @@ export function Wheel({ lotteryId }: WheelProps) {
 
   const sectorPaths = useMemo(() => {
     return shuffledSectors.map((sector, i) => {
-      // 1. Рисуем сектор
+      // 1. Геометрия сектора
       const startAngle = (i * sectorAngle - 90) * (Math.PI / 180);
       const endAngle = ((i + 1) * sectorAngle - 90) * (Math.PI / 180);
       const x1 = radius + radius * Math.cos(startAngle);
@@ -64,20 +62,19 @@ export function Wheel({ lotteryId }: WheelProps) {
       const largeArc = sectorAngle > 180 ? 1 : 0;
       const path = `M ${radius} ${radius} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z`;
 
-      // 2. Рассчитываем позицию и поворот текста
-      const textAngleRad = (i * sectorAngle + sectorAngle / 2 - 90) * (Math.PI / 180);
-      // 0.55 означает, что текст центрируется на 55% пути от центра к краю. 
-      // В сочетании с крупным шрифтом это создает эффект "от центра до края".
-      const textRadius = radius * 0.55; 
+      // 2. Позиция и поворот текста (радиально от центра к краю)
+      const textAngleDeg = i * sectorAngle + sectorAngle / 2;
+      const textAngleRad = (textAngleDeg - 90) * (Math.PI / 180);
+      const textRadius = radius * 0.55; // Текст на 55% пути от центра к краю
       const tx = radius + textRadius * Math.cos(textAngleRad);
       const ty = radius + textRadius * Math.sin(textAngleRad);
-      const rotationDeg = (textAngleRad * 180) / Math.PI + 90;
+      const rotationDeg = textAngleDeg; // Поворот вдоль радиуса сектора
 
-      // 3. Применяем динамический размер и обрезку
+      // 3. Динамический размер и обрезка
       const safeText = truncateText(sector.prize_name);
       const fontSize = getFontSize(safeText);
 
-      return { path, sector, tx, ty, rotationDeg, fontSize, safeText };
+      return { path, safeText, tx, ty, rotationDeg, fontSize };
     });
   }, [shuffledSectors, sectorAngle, radius]);
 
@@ -86,11 +83,9 @@ export function Wheel({ lotteryId }: WheelProps) {
     setError(null);
     setResult(null);
     setSpinning(true);
-    console.log('Starting spin for lottery:', lotteryId);
 
     try {
       const spinResp = await doSpin(lotteryId);
-      console.log('Spin response:', spinResp);
       const newRotation = rotation + spinResp.target_angle;
       setRotation(newRotation);
 
@@ -140,7 +135,7 @@ export function Wheel({ lotteryId }: WheelProps) {
             <g key={i}>
               <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
               
-              {/* Текст по радиусу с динамическим размером */}
+              {/* Текст расположен РАДИАЛЬНО: от центра к краю */}
               <text
                 x={item.tx}
                 y={item.ty}
@@ -151,7 +146,7 @@ export function Wheel({ lotteryId }: WheelProps) {
                 fontWeight="bold"
                 fill="#333"
                 style={{ 
-                  textShadow: '0px 1px 3px rgba(255,255,255,0.9)', // Усиленная тень для читаемости на любых цветах
+                  textShadow: '0px 1px 3px rgba(255,255,255,0.9)',
                   pointerEvents: 'none' 
                 }}
               >
