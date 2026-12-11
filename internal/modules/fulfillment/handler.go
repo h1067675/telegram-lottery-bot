@@ -2,12 +2,11 @@ package fulfillment
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	"lottery-bot/internal/domain"
 )
 
 type Handler struct {
@@ -20,28 +19,72 @@ func NewHandler(service *Service, log *slog.Logger) *Handler {
 }
 
 // HandleConfirm обрабатывает нажатие кнопки "Подтвердить"
-func (h *Handler) HandleConfirm(ctx context.Context, callback *tgbotapi.CallbackQuery, requestID int64) tgbotapi.Chattable {
+func (h *Handler) HandleConfirm(ctx context.Context, callback *domain.CallbackQuery, requestID int64) *domain.SendMessageRequest {
+	// Безопасная проверка
+	if callback.From == nil || callback.Message == nil {
+		return &domain.SendMessageRequest{Text: "❌ Ошибка: не удалось определить пользователя или сообщение."}
+	}
+
 	err := h.service.Confirm(ctx, requestID, callback.From.ID)
 	if err != nil {
 		h.log.Error("confirm failed", "error", err, "request_id", requestID)
-		return tgbotapi.NewMessage(callback.Message.Chat.ID, "❌ Ошибка: "+err.Error())
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка: " + err.Error(),
+		}
 	}
 
-	msg := tgbotapi.NewMessage(callback.Message.Chat.ID, "✅ Вы подтвердили исполнение подарка!")
-	return msg
+	return &domain.SendMessageRequest{
+		ChatID: callback.Message.ChatID,
+		Text:   "✅ Вы подтвердили исполнение подарка!",
+	}
 }
 
 // HandleDecline обрабатывает нажатие кнопки "Отклонить"
-func (h *Handler) HandleDecline(ctx context.Context, callback *tgbotapi.CallbackQuery, requestID int64) tgbotapi.Chattable {
+func (h *Handler) HandleDecline(ctx context.Context, callback *domain.CallbackQuery, requestID int64) *domain.SendMessageRequest {
+	// Безопасная проверка
+	if callback.From == nil || callback.Message == nil {
+		return &domain.SendMessageRequest{Text: "❌ Ошибка: не удалось определить пользователя или сообщение."}
+	}
+
 	err := h.service.Decline(ctx, requestID, callback.From.ID)
 	if err != nil {
 		h.log.Error("decline failed", "error", err, "request_id", requestID)
-		return tgbotapi.NewMessage(callback.Message.Chat.ID, "❌ Ошибка: "+err.Error())
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка: " + err.Error(),
+		}
 	}
 
-	msg := tgbotapi.NewMessage(callback.Message.Chat.ID, "❌ Вы отклонили исполнение подарка.")
-	return msg
+	return &domain.SendMessageRequest{
+		ChatID: callback.Message.ChatID,
+		Text:   "❌ Вы отклонили исполнение подарка.",
+	}
 }
+
+// RequestFulfillmentFromCreator — вызывается, когда даритель нажимает "Исполнить" на подарке
+func (h *Handler) RequestFulfillmentFromCreator(ctx context.Context, callback *domain.CallbackQuery, spinResultID int64) *domain.SendMessageRequest {
+	// Безопасная проверка
+	if callback.From == nil || callback.Message == nil {
+		return &domain.SendMessageRequest{Text: "❌ Ошибка: не удалось определить пользователя или сообщение."}
+	}
+
+	err := h.service.RequestFulfillment(ctx, callback.From.ID, spinResultID)
+	if err != nil {
+		h.log.Error("request fulfillment failed", "error", err, "spin_id", spinResultID)
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка: " + err.Error(),
+		}
+	}
+
+	return &domain.SendMessageRequest{
+		ChatID: callback.Message.ChatID,
+		Text:   "✅ Запрос на исполнение отправлен получателю. Ожидаем подтверждения.",
+	}
+}
+
+// --- Вспомогательные функции парсинга (остались без изменений, так как работают со строками) ---
 
 // ParseCallbackData парсит callback data вида "fulfill_confirm:123" или "fulfill_decline:123"
 func ParseCallbackData(data string) (action string, requestID int64, ok bool) {
@@ -60,19 +103,7 @@ func ParseCallbackData(data string) (action string, requestID int64, ok bool) {
 	return action, id, true
 }
 
-// RequestFulfillmentFromCreator — вызывается, когда даритель нажимает "Исполнить" на подарке
-func (h *Handler) RequestFulfillmentFromCreator(ctx context.Context, callback *tgbotapi.CallbackQuery, spinResultID int64) tgbotapi.Chattable {
-	err := h.service.RequestFulfillment(ctx, callback.From.ID, spinResultID)
-	if err != nil {
-		h.log.Error("request fulfillment failed", "error", err, "spin_id", spinResultID)
-		return tgbotapi.NewMessage(callback.Message.Chat.ID, "❌ Ошибка: "+err.Error())
-	}
-
-	msg := tgbotapi.NewMessage(callback.Message.Chat.ID, "✅ Запрос на исполнение отправлен получателю. Ожидаем подтверждения.")
-	return msg
-}
-
-// Вспомогательная функция для парсинга callback "fulfill_request:123"
+// ParseRequestCallback парсит callback "fulfill_request:123"
 func ParseRequestCallback(data string) (spinResultID int64, ok bool) {
 	if !strings.HasPrefix(data, "fulfill_request:") {
 		return 0, false
@@ -83,6 +114,3 @@ func ParseRequestCallback(data string) (spinResultID int64, ok bool) {
 	}
 	return id, true
 }
-
-// Для совместимости (используется в логах)
-var _ = fmt.Sprintf

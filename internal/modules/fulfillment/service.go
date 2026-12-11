@@ -162,11 +162,3 @@ func (s *Service) AutoConfirmExpired(ctx context.Context) (int, error) {
 
 	return count, nil
 }
-
-func (s *Service) getLotteryIDBySpin(ctx context.Context, spinResultID int64) (uuid.UUID, error) {
-	// Используем репозиторий spin для получения lottery_id
-	// Добавим простой SQL-запрос прямо здесь для краткости
-	var lotteryID uuid.UUID
-	err := s.repo.db.QueryRow(ctx, `SELECT lottery_id FROM spin_results WHERE id = $1`, spinResultID).Scan(&lotteryID)
-	return lotteryID, err
-}

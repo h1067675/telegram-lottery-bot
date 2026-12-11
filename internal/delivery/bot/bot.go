@@ -5,54 +5,60 @@ import (
 	"log/slog"
 	"strings"
 
+	"lottery-bot/internal/domain"
 	"lottery-bot/internal/modules/fulfillment"
 	"lottery-bot/internal/modules/lottery"
 	"lottery-bot/internal/modules/user"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	telego "github.com/mymmrac/telego"
 )
 
 type Bot struct {
-	api            *tgbotapi.BotAPI
+	telegramBot    domain.TelegramBot
+	telegoBot      *telego.Bot
 	userHandler    *user.Handler
 	lotteryHandler *lottery.Handler
 	fulfillHandler *fulfillment.Handler
 	log            *slog.Logger
 }
 
-func New(token string, userHandler *user.Handler, lotteryHandler *lottery.Handler, fulfillHandler *fulfillment.Handler, log *slog.Logger) (*Bot, error) {
-	bot, err := tgbotapi.NewBotAPI(token)
-	if err != nil {
-		return nil, err
+func New(adapter domain.TelegramBot, telegoBot *telego.Bot, userHandler *user.Handler, lotteryHandler *lottery.Handler, fulfillHandler *fulfillment.Handler, log *slog.Logger) *Bot {
+	return &Bot{
+		telegramBot:    adapter,
+		telegoBot:      telegoBot,
+		userHandler:    userHandler,
+		lotteryHandler: lotteryHandler,
+		fulfillHandler: fulfillHandler,
+		log:            log,
 	}
-	log.Info("telegram bot authorized", "username", bot.Self.UserName)
-	return &Bot{
-		api: bot, userHandler: userHandler,
-		lotteryHandler: lotteryHandler, fulfillHandler: fulfillHandler,
-		log: log,
-	}, nil
-}
-
-func NewWithAPI(token string, api *tgbotapi.BotAPI, userHandler *user.Handler, lotteryHandler *lottery.Handler, fulfillHandler *fulfillment.Handler, log *slog.Logger) (*Bot, error) {
-	return &Bot{
-		api: api, userHandler: userHandler,
-		lotteryHandler: lotteryHandler, fulfillHandler: fulfillHandler,
-		log: log,
-	}, nil
 }
 
 func (b *Bot) Start(ctx context.Context) {
-	u := tgbotapi.NewUpdate(0)
-	u.Timeout = 60
+	// Используем встроенный помощник telego для long polling
+	// Передаем контекст и параметры (таймаут 60 секунд)
+	params := &telego.GetUpdatesParams{
+		Timeout: 60,
+	}
 
-	updates := b.api.GetUpdatesChan(u)
+	updates, err := b.telegoBot.UpdatesViaLongPolling(ctx, params)
+	if err != nil {
+		b.log.Error("failed to start long polling", "error", err)
+		return
+	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			b.log.Info("stopping telegram bot")
+			// В telego отмена контекста автоматически останавливает long polling
 			return
-		case update := <-updates:
+
+		case update, ok := <-updates:
+			if !ok {
+				// Канал закрыт
+				return
+			}
+
 			if update.Message != nil {
 				b.handleMessage(ctx, update.Message)
 			} else if update.CallbackQuery != nil {
@@ -62,72 +68,111 @@ func (b *Bot) Start(ctx context.Context) {
 	}
 }
 
-func (b *Bot) handleMessage(ctx context.Context, msg *tgbotapi.Message) {
-	var response tgbotapi.Chattable
+func (b *Bot) handleMessage(ctx context.Context, tgMsg *telego.Message) {
+	domainMsg := &domain.Message{
+		MessageID: tgMsg.MessageID,
+		ChatID:    tgMsg.Chat.ID,
+		Text:      tgMsg.Text,
+		IsCommand: strings.HasPrefix(tgMsg.Text, "/"),
+	}
 
-	switch msg.Text {
+	// В telego User - это значение, проверяем по ID
+	if tgMsg.From.ID != 0 {
+		domainMsg.From = &domain.User{
+			ID:        tgMsg.From.ID,
+			Username:  tgMsg.From.Username,
+			FirstName: tgMsg.From.FirstName,
+		}
+	}
+
+	var response *domain.SendMessageRequest
+
+	switch domainMsg.Text {
 	case "/start":
-		response = b.userHandler.HandleStart(ctx, msg)
+		response = b.userHandler.HandleStart(ctx, domainMsg)
 	case "📭 Мои лотереи":
-		response = b.lotteryHandler.HandleMyLotteries(ctx, msg) // <-- STAGE 3
+		response = b.lotteryHandler.HandleMyLotteries(ctx, domainMsg)
 	case "🎁 Подаренные лотереи":
-		response = b.lotteryHandler.HandleGiftedLotteries(ctx, msg) // <-- STAGE 3
+		response = b.lotteryHandler.HandleGiftedLotteries(ctx, domainMsg)
 	case "🎡 Создать лотерею":
-		response = b.lotteryHandler.HandleCreateStart(ctx, msg) // <-- STAGE 3
+		response = b.lotteryHandler.HandleCreateStart(ctx, domainMsg)
 	default:
-		if msg.IsCommand() {
-			response = b.userHandler.HandleStart(ctx, msg)
+		if domainMsg.IsCommand {
+			response = b.userHandler.HandleStart(ctx, domainMsg)
 		} else {
-			// Если пользователь в процессе создания лотереи, передаем ввод в lotteryHandler
-			response = b.lotteryHandler.HandleCreateInput(ctx, msg) // <-- STAGE 3
+			response = b.lotteryHandler.HandleCreateInput(ctx, domainMsg)
 			if response == nil {
-				return // Игнорируем обычные сообщения, если не в FSM
+				return
 			}
 		}
 	}
 
 	if response != nil {
-		if _, err := b.api.Send(response); err != nil {
+		if _, err := b.telegramBot.SendMessage(ctx, response); err != nil {
 			b.log.Error("failed to send message", "error", err)
 		}
 	}
 }
 
-func (b *Bot) handleCallback(ctx context.Context, callback *tgbotapi.CallbackQuery) {
-	var response tgbotapi.Chattable
+func (b *Bot) handleCallback(ctx context.Context, tgCallback *telego.CallbackQuery) {
+	domainCallback := &domain.CallbackQuery{
+		ID:   tgCallback.ID,
+		Data: tgCallback.Data,
+	}
+
+	if tgCallback.From.ID != 0 {
+		domainCallback.From = &domain.User{ID: tgCallback.From.ID}
+	}
+
+	// В telego CallbackQuery.Message имеет тип MaybeInaccessibleMessage (интерфейс)
+	// Делаем type assertion к *telego.Message
+	if tgCallback.Message != nil {
+		if msg, ok := tgCallback.Message.(*telego.Message); ok {
+			domainCallback.Message = &domain.Message{
+				MessageID: msg.MessageID,
+				ChatID:    msg.Chat.ID,
+			}
+		}
+	}
+
+	var response *domain.SendMessageRequest
 
 	switch {
-	case callback.Data == "accept_lottery":
-		response = b.userHandler.HandleAcceptLottery(ctx, callback)
+	case domainCallback.Data == "accept_lottery":
+		response = b.userHandler.HandleAcceptLottery(ctx, domainCallback)
 
-	case strings.HasPrefix(callback.Data, "gifted_lottery:"):
-		lotteryID := strings.TrimPrefix(callback.Data, "gifted_lottery:")
-		response = b.lotteryHandler.HandleGiftedLotteryDetails(ctx, callback, lotteryID)
+	case strings.HasPrefix(domainCallback.Data, "gifted_lottery:"):
+		lotteryID := strings.TrimPrefix(domainCallback.Data, "gifted_lottery:")
+		response = b.lotteryHandler.HandleGiftedLotteryDetails(ctx, domainCallback, lotteryID)
 
-	case strings.HasPrefix(callback.Data, "fulfill_request:"):
-		if spinID, ok := fulfillment.ParseRequestCallback(callback.Data); ok {
-			response = b.fulfillHandler.RequestFulfillmentFromCreator(ctx, callback, spinID)
+	case strings.HasPrefix(domainCallback.Data, "fulfill_request:"):
+		if spinID, ok := fulfillment.ParseRequestCallback(domainCallback.Data); ok {
+			response = b.fulfillHandler.RequestFulfillmentFromCreator(ctx, domainCallback, spinID)
 		}
 
-	case strings.HasPrefix(callback.Data, "fulfill_confirm:") || strings.HasPrefix(callback.Data, "fulfill_decline:"):
-		action, requestID, ok := fulfillment.ParseCallbackData(callback.Data)
+	case strings.HasPrefix(domainCallback.Data, "fulfill_confirm:") || strings.HasPrefix(domainCallback.Data, "fulfill_decline:"):
+		action, requestID, ok := fulfillment.ParseCallbackData(domainCallback.Data)
 		if ok {
-			if action == "confirm" {
-				response = b.fulfillHandler.HandleConfirm(ctx, callback, requestID)
-			} else if action == "decline" {
-				response = b.fulfillHandler.HandleDecline(ctx, callback, requestID)
+			switch action {
+			case "confirm":
+				response = b.fulfillHandler.HandleConfirm(ctx, domainCallback, requestID)
+			case "decline":
+				response = b.fulfillHandler.HandleDecline(ctx, domainCallback, requestID)
 			}
 		}
 	}
 
 	if response != nil {
-		if _, err := b.api.Send(response); err != nil {
+		if _, err := b.telegramBot.SendMessage(ctx, response); err != nil {
 			b.log.Error("failed to send callback message", "error", err)
 		}
 	}
 
-	answer := tgbotapi.NewCallback(callback.ID, "OK")
-	if _, err := b.api.Request(answer); err != nil {
+	err := b.telegramBot.AnswerCallbackQuery(ctx, &domain.AnswerCallbackRequest{
+		CallbackID: domainCallback.ID,
+		Text:       "OK",
+	})
+	if err != nil {
 		b.log.Error("failed to answer callback", "error", err)
 	}
 }

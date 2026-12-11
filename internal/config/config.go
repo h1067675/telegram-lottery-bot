@@ -106,18 +106,16 @@ func getEnvWithDefault(envKey, defaultValue string) string {
 // loadDBConfig загружает конфиг БД. Поддерживает как отдельные переменные,
 // так и единый DATABASE_URL (используется на Railway, Heroku и т.д.)
 func loadDBConfig() DBConfig {
-	// Если задан DATABASE_URL — парсим его
 	if dbURL := os.Getenv("DATABASE_URL"); dbURL != "" {
 		return parseDatabaseURL(dbURL)
 	}
-	// Иначе читаем отдельные переменные
 	return DBConfig{
 		Host:     viper.GetString("DB_HOST"),
 		Port:     viper.GetString("DB_PORT"),
 		User:     viper.GetString("DB_USER"),
 		Password: viper.GetString("DB_PASSWORD"),
 		Name:     viper.GetString("DB_NAME"),
-		SSLMode:  getEnvWithDefault("DB_SSLMODE", "require"), // На Railway нужен require
+		SSLMode:  getEnvWithDefault("DB_SSLMODE", "disable"), // <-- ИСПРАВЛЕНО на disable
 	}
 }
 

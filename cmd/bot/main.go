@@ -2,24 +2,24 @@ package main
 
 import (
 	"context"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
 	"lottery-bot/internal/config"
 	"lottery-bot/internal/delivery/bot"
 	httpserver "lottery-bot/internal/infrastructure/http"
 	"lottery-bot/internal/infrastructure/postgres"
 	"lottery-bot/internal/infrastructure/redis"
 	"lottery-bot/internal/infrastructure/scheduler"
+	"lottery-bot/internal/infrastructure/telegram"
 	"lottery-bot/internal/modules/fulfillment"
 	"lottery-bot/internal/modules/lottery"
 	"lottery-bot/internal/modules/notification"
 	"lottery-bot/internal/modules/spin"
 	"lottery-bot/internal/modules/user"
 	"lottery-bot/internal/pkg/logger"
-	"os"
-	"os/signal"
-	"syscall"
-	"time"
-
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
 func main() {
@@ -47,17 +47,14 @@ func main() {
 	}
 	defer rdb.Close()
 
-	// --- Telegram Bot API ---
-	tgAPI, err := tgbotapi.NewBotAPI(cfg.Telegram.Token)
+	// --- Telegram Bot Adapter (наш чистый интерфейс) ---
+	// Создаем адаптер один раз и передаем его всем модулям
+	tgAdapter, err := telegram.NewTelegoAdapter(cfg.Telegram.Token, log)
 	if err != nil {
-		log.Error("failed to init telegram bot api", "error", err)
+		log.Error("failed to init telegram adapter", "error", err)
 		os.Exit(1)
 	}
-	log.Info("telegram bot authorized", "username", tgAPI.Self.UserName)
-
-	// --- Модуль Notification (инициализируем первым, completion пока nil) ---
-	notifRepo := notification.NewRepository(db)
-	notifService := notification.NewService(notifRepo, tgAPI, log, nil)
+	log.Info("telegram bot authorized (via telego adapter)")
 
 	// --- Модуль User ---
 	userRepo := user.NewRepository(db)
@@ -69,31 +66,36 @@ func main() {
 	lotteryService := lottery.NewService(lotteryRepo)
 	lotteryFSM := lottery.NewFSM(rdb)
 
+	// --- User Handler (нужен lotteryService) ---
+	userHandler := user.NewHandler(userService, userFSM, lotteryService, log)
+
 	// --- Модуль Spin ---
 	spinRepo := spin.NewRepository(db)
+
+	// --- Модуль Notification ---
+	notifRepo := notification.NewRepository(db)
+	// Передаем tgAdapter, так как он реализует domain.TelegramBot
+	notifService := notification.NewService(notifRepo, tgAdapter, log, nil)
+
 	// Передаем notifService как реализацию SpinsDepletedNotifier
 	spinService := spin.NewService(spinRepo, rdb, notifService)
 	spinHandler := spin.NewHandler(spinService, log)
 
 	// --- Модуль Fulfillment ---
 	fulfillRepo := fulfillment.NewRepository(db)
-	fulfillNotifier := fulfillment.NewTelegramNotifier(tgAPI, log)
+	// Передаем tgAdapter в нотификатор
+	fulfillNotifier := fulfillment.NewTelegramNotifier(tgAdapter, log)
 	// Передаем notifService как реализацию LotteryCompletionChecker
 	fulfillService := fulfillment.NewService(fulfillRepo, spinRepo, fulfillNotifier, notifService, log)
 	fulfillHandler := fulfillment.NewHandler(fulfillService, log)
 
-	// --- Обновляем lotteryHandler с spinRepo ---
-	lotteryHandler := lottery.NewHandler(lotteryService, lotteryFSM, spinRepo, cfg.Telegram.Username, log)
-
-	// --- User Handler ---
-	userHandler := user.NewHandler(userService, userFSM, lotteryService, log)
+	// --- Модуль Lottery Handler ---
+	// Передаем spinRepo и miniAppURL для чистой архитектуры
+	lotteryHandler := lottery.NewHandler(lotteryService, lotteryFSM, spinRepo, cfg.Telegram.Username, cfg.MiniApp.URL, log)
 
 	// --- Telegram Bot ---
-	tgBot, err := bot.NewWithAPI(cfg.Telegram.Token, tgAPI, userHandler, lotteryHandler, fulfillHandler, log)
-	if err != nil {
-		log.Error("failed to create telegram bot", "error", err)
-		os.Exit(1)
-	}
+	// Передаем адаптер и telego.Bot для цикла обновлений
+	tgBot := bot.New(tgAdapter, tgAdapter.Bot(), userHandler, lotteryHandler, fulfillHandler, log)
 
 	botCtx, cancelBot := context.WithCancel(context.Background())
 	go tgBot.Start(botCtx)
