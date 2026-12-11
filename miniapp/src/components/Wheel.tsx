@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { fetchSectors, doSpin, confirmSpin, type Sector, type SpinResponse } from '../lib/api';
 
 interface WheelProps {
@@ -16,7 +16,7 @@ function shuffleArray<T>(array: T[]): T[] {
   return shuffled;
 }
 
-// Динамический размер шрифта в зависимости от длины текста
+// Динамический размер шрифта
 const getFontSize = (text: string) => {
   const len = text.length;
   if (len <= 6) return 16;
@@ -25,10 +25,44 @@ const getFontSize = (text: string) => {
   return 8;
 };
 
-// Безопасная обрезка слишком длинных названий
 const truncateText = (text: string, maxLength: number = 20) => {
   return text.length > maxLength ? text.substring(0, maxLength) + '...' : text;
 };
+
+// Генератор звука щелчка через Web Audio API
+class ClickSoundGenerator {
+  private audioContext: AudioContext | null = null;
+
+  private getAudioContext(): AudioContext {
+    if (!this.audioContext) {
+      this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    }
+    return this.audioContext;
+  }
+
+  playClick() {
+    try {
+      const ctx = this.getAudioContext();
+      const oscillator = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+
+      oscillator.connect(gainNode);
+      gainNode.connect(ctx.destination);
+
+      // Короткий щелчок
+      oscillator.frequency.value = 800;
+      oscillator.type = 'square';
+      
+      gainNode.gain.setValueAtTime(0.3, ctx.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.05);
+
+      oscillator.start(ctx.currentTime);
+      oscillator.stop(ctx.currentTime + 0.05);
+    } catch (e) {
+      console.warn('Не удалось воспроизвести звук щелчка:', e);
+    }
+  }
+}
 
 export function Wheel({ lotteryId }: WheelProps) {
   const [shuffledSectors, setShuffledSectors] = useState<Sector[]>([]);
@@ -37,6 +71,11 @@ export function Wheel({ lotteryId }: WheelProps) {
   const [result, setResult] = useState<SpinResponse | null>(null);
   const [spinsLeft, setSpinsLeft] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  
+  const lastSectorIndexRef = useRef<number>(-1);
+  const clickSoundRef = useRef<ClickSoundGenerator>(new ClickSoundGenerator());
+  const animationFrameRef = useRef<number>();
 
   useEffect(() => {
     fetchSectors(lotteryId)
@@ -50,9 +89,42 @@ export function Wheel({ lotteryId }: WheelProps) {
   const radius = size / 2;
   const sectorAngle = shuffledSectors.length ? 360 / shuffledSectors.length : 0;
 
+  // Отслеживание текущего сектора во время вращения
+  useEffect(() => {
+    if (!spinning || shuffledSectors.length === 0) return;
+
+    const checkSector = () => {
+      const currentSectorIndex = findLandedSectorIndex(rotation, shuffledSectors, sectorAngle);
+      
+      if (currentSectorIndex !== lastSectorIndexRef.current) {
+        lastSectorIndexRef.current = currentSectorIndex;
+        
+        // Воспроизводим звук щелчка
+        if (soundEnabled) {
+          clickSoundRef.current.playClick();
+        }
+        
+        // Виброотклик на мобильных
+        if (navigator.vibrate) {
+          navigator.vibrate(30);
+        }
+      }
+      
+      animationFrameRef.current = requestAnimationFrame(checkSector);
+    };
+
+    animationFrameRef.current = requestAnimationFrame(checkSector);
+
+    return () => {
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current);
+      }
+    };
+  }, [spinning, rotation, shuffledSectors, sectorAngle, soundEnabled]);
+
   const sectorPaths = useMemo(() => {
     return shuffledSectors.map((sector, i) => {
-      // 1. Геометрия сектора
+      // Геометрия сектора
       const startAngle = (i * sectorAngle - 90) * (Math.PI / 180);
       const endAngle = ((i + 1) * sectorAngle - 90) * (Math.PI / 180);
       const x1 = radius + radius * Math.cos(startAngle);
@@ -62,15 +134,16 @@ export function Wheel({ lotteryId }: WheelProps) {
       const largeArc = sectorAngle > 180 ? 1 : 0;
       const path = `M ${radius} ${radius} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z`;
 
-      // 2. Позиция и поворот текста (радиально от центра к краю)
+      // Позиция и поворот текста (РАДИАЛЬНО: от центра к краю)
       const textAngleDeg = i * sectorAngle + sectorAngle / 2;
       const textAngleRad = (textAngleDeg - 90) * (Math.PI / 180);
-      const textRadius = radius * 0.55; // Текст на 55% пути от центра к краю
+      const textRadius = radius * 0.55;
       const tx = radius + textRadius * Math.cos(textAngleRad);
       const ty = radius + textRadius * Math.sin(textAngleRad);
-      const rotationDeg = textAngleDeg; // Поворот вдоль радиуса сектора
+      
+      // КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: поворачиваем текст вдоль радиуса
+      const rotationDeg = textAngleDeg;
 
-      // 3. Динамический размер и обрезка
       const safeText = truncateText(sector.prize_name);
       const fontSize = getFontSize(safeText);
 
@@ -83,6 +156,7 @@ export function Wheel({ lotteryId }: WheelProps) {
     setError(null);
     setResult(null);
     setSpinning(true);
+    lastSectorIndexRef.current = -1; // Сбрасываем для нового вращения
 
     try {
       const spinResp = await doSpin(lotteryId);
@@ -94,6 +168,11 @@ export function Wheel({ lotteryId }: WheelProps) {
           await confirmSpin(spinResp.spin_id, findLandedSectorId(newRotation, shuffledSectors, sectorAngle));
           setResult(spinResp);
           setSpinsLeft(spinResp.spins_left);
+          
+          // Виброотдик при остановке
+          if (navigator.vibrate) {
+            navigator.vibrate([50, 50, 50]);
+          }
         } catch (e) {
           setError('Ошибка подтверждения результата');
         }
@@ -107,6 +186,25 @@ export function Wheel({ lotteryId }: WheelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '20px' }}>
+      {/* Переключатель звука */}
+      <button
+        onClick={() => setSoundEnabled(!soundEnabled)}
+        style={{
+          position: 'absolute',
+          top: 10,
+          right: 10,
+          padding: '8px 12px',
+          fontSize: 20,
+          background: 'rgba(255,255,255,0.9)',
+          border: 'none',
+          borderRadius: 8,
+          cursor: 'pointer',
+          zIndex: 20,
+        }}
+      >
+        {soundEnabled ? '🔊' : '🔇'}
+      </button>
+
       <div style={{ position: 'relative', width: size, height: size }}>
         {/* Стрелка-указатель */}
         <div style={{
@@ -135,7 +233,7 @@ export function Wheel({ lotteryId }: WheelProps) {
             <g key={i}>
               <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
               
-              {/* Текст расположен РАДИАЛЬНО: от центра к краю */}
+              {/* Текст расположен РАДИАЛЬНО */}
               <text
                 x={item.tx}
                 y={item.ty}
@@ -208,9 +306,15 @@ export function Wheel({ lotteryId }: WheelProps) {
   );
 }
 
-function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], sectorAngle: number): number {
+// Возвращает индекс сектора под стрелкой
+function findLandedSectorIndex(totalRotation: number, shuffledSectors: Sector[], sectorAngle: number): number {
   const normalized = ((totalRotation % 360) + 360) % 360;
   const raw = (-sectorAngle / 2 - normalized) / sectorAngle;
-  const idx = Math.floor(((raw % shuffledSectors.length) + shuffledSectors.length) % shuffledSectors.length);
+  return Math.floor(((raw % shuffledSectors.length) + shuffledSectors.length) % shuffledSectors.length);
+}
+
+// Возвращает ID сектора под стрелкой
+function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], sectorAngle: number): number {
+  const idx = findLandedSectorIndex(totalRotation, shuffledSectors, sectorAngle);
   return shuffledSectors[idx].id;
 }
