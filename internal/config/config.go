@@ -50,26 +50,32 @@ type MiniAppConfig struct {
 
 func MustLoad() *Config {
 	viper.SetConfigFile(".env")
-	viper.AutomaticEnv()
+	viper.AutomaticEnv() // Читаем переменные окружения
 
+	// Пытаемся прочитать .env, но если его нет — не падаем
 	if err := viper.ReadInConfig(); err != nil {
-		log.Fatalf("config file not found: %v", err)
+		// Если это ошибка "файл не найден" — это нормально для Railway
+		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+			// Только если это другая ошибка — логируем warning
+			log.Printf("warning: config file not loaded: %v", err)
+		}
+		// В любом случае продолжаем работу (будем читать из ENV)
 	}
 
 	cfg := &Config{
 		App: AppConfig{
-			Env:  viper.GetString("APP_ENV"),
-			Port: getEnvWithDefault("PORT", viper.GetString("APP_PORT")), // Railway задает PORT
-			Log:  viper.GetString("LOG_LEVEL"),
+			Env:  getEnvWithDefault("APP_ENV", viper.GetString("APP_ENV")),
+			Port: getEnvWithDefault("PORT", viper.GetString("APP_PORT")),
+			Log:  getEnvWithDefault("LOG_LEVEL", viper.GetString("LOG_LEVEL")),
 		},
 		DB:    loadDBConfig(),
 		Redis: loadRedisConfig(),
 		Telegram: TelegramConfig{
-			Token:    viper.GetString("TELEGRAM_BOT_TOKEN"),
-			Username: viper.GetString("TELEGRAM_BOT_USERNAME"),
+			Token:    getEnvWithDefault("TELEGRAM_BOT_TOKEN", viper.GetString("TELEGRAM_BOT_TOKEN")),
+			Username: getEnvWithDefault("TELEGRAM_BOT_USERNAME", viper.GetString("TELEGRAM_BOT_USERNAME")),
 		},
 		MiniApp: MiniAppConfig{
-			URL: viper.GetString("MINI_APP_URL"),
+			URL: getEnvWithDefault("MINI_APP_URL", viper.GetString("MINI_APP_URL")),
 		},
 	}
 
