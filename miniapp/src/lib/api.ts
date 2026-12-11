@@ -1,29 +1,33 @@
 import axios from 'axios';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+const DEV_ID = import.meta.env.VITE_DEV_TELEGRAM_ID;
 
-console.log('🚀 ТЕКУЩИЙ API_BASE:', API_BASE);
-console.log('🚀 Значение из ENV:', import.meta.env.VITE_API_URL);
+console.log('🚀 [API] API_BASE:', API_BASE);
+console.log('🚀 [API] DEV_ID:', DEV_ID);
 
 const api = axios.create({
   baseURL: API_BASE,
 });
 
 api.interceptors.request.use((config) => {
-  // @ts-ignore - обращаемся к глобальному объекту Telegram, который внедряет сам Telegram
+  // @ts-ignore
   const tg = window.Telegram?.WebApp;
   
-  if (tg && tg.initData) {
+  console.log('🔍 [API] Telegram WebApp object exists:', !!tg);
+  console.log('🔍 [API] tg.initData:', tg ? tg.initData : 'tg is undefined');
+
+  if (tg && tg.initData && tg.initData.length > 0) {
     config.headers['X-Telegram-Init-Data'] = tg.initData;
-    console.log('✅ Отправляем реальный X-Telegram-Init-Data');
+    console.log('✅ [API] SUCCESS: Added X-Telegram-Init-Data');
   } else {
-    console.warn('⚠️ Telegram WebApp initData не найден. Проверьте, открыто ли приложение внутри Telegram.');
+    console.warn('⚠️ [API] FAILED: No initData found in window.Telegram.WebApp');
     
-    // Запасной вариант для тестов в обычном браузере (если задан в .env.production)
-    const devId = import.meta.env.VITE_DEV_TELEGRAM_ID;
-    if (devId) {
-      config.headers['X-Dev-Telegram-Id'] = devId;
-      console.log('✅ Отправляем запасной X-Dev-Telegram-Id:', devId);
+    if (DEV_ID) {
+      config.headers['X-Dev-Telegram-Id'] = DEV_ID;
+      console.log('🛠 [API] FALLBACK: Added X-Dev-Telegram-Id:', DEV_ID);
+    } else {
+      console.error('❌ [API] CRITICAL: No DEV_ID provided in .env.production either!');
     }
   }
 
