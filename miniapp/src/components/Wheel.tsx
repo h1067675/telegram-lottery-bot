@@ -72,7 +72,10 @@ export function Wheel({ lotteryId }: WheelProps) {
   
   const lastSectorIndexRef = useRef<number>(-1);
   const clickSoundRef = useRef<ClickSoundGenerator | null>(null);
-const intervalRef = useRef<number | null>(null);
+  const animationFrameRef = useRef<number | undefined>(undefined);
+  const targetRotationRef = useRef<number>(0);
+  const startRotationRef = useRef<number>(0);
+  const startTimeRef = useRef<number>(0);
 
   if (!clickSoundRef.current) {
     clickSoundRef.current = new ClickSoundGenerator();
@@ -90,26 +93,24 @@ const intervalRef = useRef<number | null>(null);
   const radius = size / 2;
   const sectorAngle = shuffledSectors.length ? 360 / shuffledSectors.length : 0;
 
-  // Отслеживание вращения через setInterval (проверяем каждые 50мс)
+  // Плавная анимация через requestAnimationFrame
   useEffect(() => {
-    if (!spinning) {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-      return;
-    }
+    if (!spinning) return;
 
-    intervalRef.current = setInterval(() => {
-      // Получаем текущий угол вращения из computed style
-      const svgElement = document.querySelector('svg');
-      if (!svgElement) return;
+    const duration = 4000; // 4 секунды
 
-      const transform = svgElement.style.transform;
-      const match = transform.match(/rotate\(([-\d.]+)deg\)/);
-      if (!match) return;
-
-      const currentRotation = parseFloat(match[1]);
+    const animate = () => {
+      const elapsed = Date.now() - startTimeRef.current;
+      const progress = Math.min(elapsed / duration, 1);
+      
+      // Easing: cubic-bezier(0.17, 0.67, 0.12, 0.99) approximation
+      const easeOut = 1 - Math.pow(1 - progress, 3);
+      const currentRotation = startRotationRef.current + (targetRotationRef.current - startRotationRef.current) * easeOut;
+      
+      // Обновляем отображение
+      setRotation(currentRotation);
+      
+      // Определяем текущий сектор
       const currentSectorIndex = findLandedSectorIndex(currentRotation, shuffledSectors, sectorAngle);
       
       if (currentSectorIndex !== lastSectorIndexRef.current) {
@@ -123,11 +124,17 @@ const intervalRef = useRef<number | null>(null);
           navigator.vibrate(20);
         }
       }
-    }, 50); // Проверяем каждые 50мс
+      
+      if (progress < 1) {
+        animationFrameRef.current = requestAnimationFrame(animate);
+      }
+    };
+
+    animationFrameRef.current = requestAnimationFrame(animate);
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current);
       }
     };
   }, [spinning, shuffledSectors, sectorAngle, soundEnabled]);
@@ -143,15 +150,18 @@ const intervalRef = useRef<number | null>(null);
       const largeArc = sectorAngle > 180 ? 1 : 0;
       const path = `M ${radius} ${radius} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z`;
 
-      // Текст расположен РАДИАЛЬНО (от центра к краю)
+      // Текст расположен РАДИАЛЬНО
       const textAngleDeg = i * sectorAngle + sectorAngle / 2;
       const textAngleRad = (textAngleDeg - 90) * (Math.PI / 180);
       const textRadius = radius * 0.55;
       const tx = radius + textRadius * Math.cos(textAngleRad);
       const ty = radius + textRadius * Math.sin(textAngleRad);
       
-      // Простой радиальный поворот без дополнительных условий
-      const rotationDeg = textAngleDeg;
+      // Для нижней половины добавляем 180°, чтобы текст читался от центра к краю
+      const normalizedAngle = ((textAngleDeg % 360) + 360) % 360;
+      const rotationDeg = (normalizedAngle > 90 && normalizedAngle < 270) 
+        ? textAngleDeg + 180
+        : textAngleDeg;
 
       const safeText = truncateText(sector.prize_name);
       const fontSize = getFontSize(safeText);
@@ -170,13 +180,17 @@ const intervalRef = useRef<number | null>(null);
     try {
       const spinResp = await doSpin(lotteryId);
       const newRotation = rotation + spinResp.target_angle;
-      setRotation(newRotation);
+      
+      startRotationRef.current = rotation;
+      targetRotationRef.current = newRotation;
+      startTimeRef.current = Date.now();
 
       setTimeout(async () => {
         try {
           await confirmSpin(spinResp.spin_id, findLandedSectorId(newRotation, shuffledSectors, sectorAngle));
           setResult(spinResp);
           setSpinsLeft(spinResp.spins_left);
+          setRotation(newRotation);
           
           if (navigator.vibrate) {
             navigator.vibrate([50, 50, 50]);
@@ -232,7 +246,6 @@ const intervalRef = useRef<number | null>(null);
           height={size}
           style={{
             transform: `rotate(${rotation}deg)`,
-            transition: spinning ? 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)' : 'none',
           }}
         >
           {sectorPaths.map((item, i) => (
