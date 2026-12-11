@@ -1,0 +1,37 @@
+package domain
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type LotteryStatus string
+
+const (
+	StatusPending   LotteryStatus = "pending"
+	StatusActive    LotteryStatus = "active"
+	StatusCompleted LotteryStatus = "completed"
+)
+
+type Lottery struct {
+	ID             uuid.UUID
+	CreatorID      int64
+	ReceiverID     *int64 // nil пока не принята
+	SectorsCount   int
+	TotalSpins     int
+	SpinsLeft      int
+	Status         LotteryStatus
+	DeepLinkToken  string
+	CreatedAt      time.Time
+	CompletedAt    *time.Time
+	FinalNotifSent bool
+}
+
+type Sector struct {
+	ID         int64
+	LotteryID  uuid.UUID
+	Position   int
+	PrizeName  string
+	IsFreeSpin bool
+}
