@@ -1,5 +1,21 @@
 import axios from 'axios';
 
+// 1. Экспортируем типы, которые ожидает Wheel.tsx (это и вызывало ошибку!)
+export interface Sector {
+  position: number;
+  prize_name: string;
+  is_free_spin: boolean;
+}
+
+export interface SpinResponse {
+  spin_id: number;
+  sector_id: number;
+  prize_name: string;
+  is_free_spin: boolean;
+  spins_left: number;
+  lottery_completed: boolean;
+}
+
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const api = axios.create({ baseURL: API_BASE });
 
