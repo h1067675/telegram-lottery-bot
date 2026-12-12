@@ -128,9 +128,16 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
           }}
         >
           {sectorPaths.map((item, i) => {
-            // 🎯 ЛОГИКА ЗАЧЕРКИВАНИЯ:
-            // Зачеркиваем только если сектор был выигран (won_at != null)
-            const isWon = item.sector.won_at !== null;
+            // 🎯 ЛОГИКА ЗАЧЕРКИВАНИЯ (ВОТ ЗДЕСЬ ПРОБЛЕМА):
+            // Если зачеркнуто ВСЁ, значит item.sector.won_at НЕ РАВЕН null
+            
+            // 👇 ДОБАВИМ ЛОГ, ЧТОБЫ УВИДЕТЬ, ЧТО ИМЕННО ПРИХОДИТ С БЕКЕНДА
+            console.log(`Сектор: "${item.sector.prize_name}", won_at:`, item.sector.won_at, `| тип:`, typeof item.sector.won_at);
+
+            // 🛠 ИСПРАВЛЕНИЕ: Используем !! для надежной проверки.
+            // Это превратит null, undefined и "" (пустую строку) в false.
+            // А реальную дату (например, "2026-12-12T10:00:00Z") в true.
+            const isWon = !!item.sector.won_at; 
             
             return (
               <g key={i}>
@@ -141,10 +148,10 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
                     dominantBaseline="middle"
                     fontSize={item.fontSize}
                     fontWeight="bold"
-                    fill={isWon ? '#888' : '#333'}
+                    fill={isWon ? '#888' : '#333'} // <-- 1. Меняем цвет на серый
                     style={{
                       textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
-                      textDecoration: isWon ? 'line-through' : 'none'
+                      textDecoration: isWon ? 'line-through' : 'none' // <-- 2. Включаем зачеркивание
                     }}
                   >
                     {item.sector.prize_name.length > 16
