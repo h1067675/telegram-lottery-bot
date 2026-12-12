@@ -65,8 +65,7 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
     try {
       const spinResp = await doSpin(lotteryId);
       
-      // 🚀 КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: target_angle — это абсолютный угол.
-      // Находим ближайший угол > текущего rotation, который дает тот же остаток от деления на 360.
+      // Гарантируем вращение только вперед, сохраняя нужный остаток от деления на 360
       let target = spinResp.target_angle;
       while (target <= rotation) {
         target += 360;
@@ -76,6 +75,8 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
       setTimeout(async () => {
         try {
           const landedId = findLandedSectorId(target, shuffledSectors, sectorAngle);
+          console.log('🎯 Frontend calculated landed sector ID:', landedId);
+          
           await confirmSpin(spinResp.spin_id, landedId);
           setResult(spinResp);
           setSpinsLeft(spinResp.spins_left);
@@ -95,14 +96,8 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '20px' }}>
       {lotteryName && (
         <h2 style={{ 
-          fontSize: 22, 
-          fontWeight: 'bold', 
-          marginBottom: 16,
-          marginTop: 0,
-          textAlign: 'center',
-          color: '#333',
-          maxWidth: 320,
-          wordBreak: 'break-word'
+          fontSize: 22, fontWeight: 'bold', marginBottom: 16, marginTop: 0,
+          textAlign: 'center', color: '#333', maxWidth: 320, wordBreak: 'break-word'
         }}>
           🎡 {lotteryName}
         </h2>
@@ -110,17 +105,9 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
 
       <div style={{ position: 'relative', width: size, height: size }}>
         <div style={{
-          position: 'absolute',
-          top: -10,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          width: 0,
-          height: 0,
-          borderLeft: '15px solid transparent',
-          borderRight: '15px solid transparent',
-          borderTop: '25px solid #333',
-          zIndex: 10,
-          filter: 'drop-shadow(0px 2px 2px rgba(0,0,0,0.3))'
+          position: 'absolute', top: -10, left: '50%', transform: 'translateX(-50%)',
+          width: 0, height: 0, borderLeft: '15px solid transparent', borderRight: '15px solid transparent',
+          borderTop: '25px solid #333', zIndex: 10, filter: 'drop-shadow(0px 2px 2px rgba(0,0,0,0.3))'
         }} />
 
         <svg
@@ -132,8 +119,9 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
           }}
         >
           {sectorPaths.map((item, i) => {
-            // 🎨 ВИЗУАЛИЗАЦИЯ: если сектор уже был выигран (is_free_spin), делаем его серым и зачеркнутым
-            const isWon = item.sector.is_free_spin || item.sector.prize_name.includes('Крути ещё раз');
+            // 🎨 ЗАЧЕРКИВАНИЕ: Если сектор помечен как is_free_spin, значит он уже был выигран 
+            // и бэкенд заменил его на "🔄 Крути ещё раз". Мы зачеркиваем его, чтобы показать, что слот "мертв".
+            const isWon = item.sector.is_free_spin;
             
             return (
               <g key={i}>
@@ -144,10 +132,10 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
                     dominantBaseline="middle"
                     fontSize={item.fontSize}
                     fontWeight="bold"
-                    fill={isWon ? '#888' : '#333'} // <-- Серый цвет для выигранных
+                    fill={isWon ? '#888' : '#333'} // Серый цвет для выигранных
                     style={{ 
                       textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
-                      textDecoration: isWon ? 'line-through' : 'none' // <-- Зачеркивание!
+                      textDecoration: isWon ? 'line-through' : 'none' // <-- ЗДЕСЬ ПРОИСХОДИТ ЗАЧЕРКИВАНИЕ
                     }}
                   >
                     {item.sector.prize_name.length > 16 
@@ -165,17 +153,10 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
         onClick={handleSpin}
         disabled={spinning || spinsLeft === 0}
         style={{
-          marginTop: 24,
-          padding: '14px 40px',
-          fontSize: 18,
-          fontWeight: 'bold',
-          borderRadius: 12,
-          border: 'none',
+          marginTop: 24, padding: '14px 40px', fontSize: 18, fontWeight: 'bold', borderRadius: 12, border: 'none',
           background: spinning || spinsLeft === 0 ? '#ccc' : 'linear-gradient(135deg, #4ECDC4 0%, #45B7AA 100%)',
-          color: '#fff',
-          cursor: spinning || spinsLeft === 0 ? 'not-allowed' : 'pointer',
-          boxShadow: spinning || spinsLeft === 0 ? 'none' : '0px 4px 12px rgba(78, 205, 196, 0.4)',
-          transition: 'all 0.2s ease'
+          color: '#fff', cursor: spinning || spinsLeft === 0 ? 'not-allowed' : 'pointer',
+          boxShadow: spinning || spinsLeft === 0 ? 'none' : '0px 4px 12px rgba(78, 205, 196, 0.4)', transition: 'all 0.2s ease'
         }}
       >
         {spinning ? 'Крутится...' : spinsLeft === 0 ? 'Попытки закончились' : '🎡 Крутить колесо'}
@@ -189,13 +170,9 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
 
       {result && (
         <div style={{
-          marginTop: 20,
-          padding: 16,
+          marginTop: 20, padding: 16, borderRadius: 12, textAlign: 'center', maxWidth: 300,
           background: result.is_free_spin ? '#FFF3CD' : '#D4EDDA',
           border: result.is_free_spin ? '1px solid #FFEEBA' : '1px solid #C3E6CB',
-          borderRadius: 12,
-          textAlign: 'center',
-          maxWidth: 300,
         }}>
           <div style={{ fontSize: 16, fontWeight: 'bold', color: result.is_free_spin ? '#856404' : '#155724' }}>
             {result.is_free_spin ? '🔄 Крути ещё раз!' : `🎁 Вы выиграли: ${result.prize_name}`}
@@ -212,20 +189,25 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
   );
 }
 
-// 🚀 АБСОЛЮТНО ТОЧНАЯ МАТЕМАТИКА (зеркальная отражению логики бэкенда)
+// 🚀 АБСОЛЮТНО ТОЧНАЯ МАТЕМАТИКА (зеркальная логике бэкенда)
 function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], sectorAngle: number): number {
-  if (shuffledSectors.length === 0) return 0;
+  if (!shuffledSectors || shuffledSectors.length === 0) {
+    console.warn('shuffledSectors is empty!');
+    return 0;
+  }
   
   // 1. Нормализуем угол вращения (остаток от деления на 360)
   const normalizedRotation = ((totalRotation % 360) + 360) % 360;
   
   // 2. Угол, который должен быть в центре сектора, чтобы он оказался наверху (под стрелкой).
-  // Это обратная формула из backend: baseAngle = 360 - centerOfSector
+  // Это точная обратная формула из backend: baseAngle = 360 - centerOfSector
   const targetCenterAngle = (360 - normalizedRotation) % 360;
   
   let bestSector = shuffledSectors[0];
   let minDiff = 360;
   
+  console.log(`🔍 Calculating for rotation: ${totalRotation}, normalized: ${normalizedRotation}, targetCenter: ${targetCenterAngle}`);
+
   // 3. Ищем сектор, чей центр (рассчитанный по его ПОЗИЦИИ, как это делает бэкенд) 
   // ближе всего к целевому углу. Это автоматически компенсирует jitter бэкенда.
   for (const sector of shuffledSectors) {
@@ -234,11 +216,14 @@ function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], se
     let diff = Math.abs(targetCenterAngle - sectorCenter);
     if (diff > 180) diff = 360 - diff; // Учитываем переход через 0/360
     
+    console.log(`  Sector pos: ${sector.position}, id: ${sector.id}, center: ${sectorCenter}, diff: ${diff}`);
+    
     if (diff < minDiff) {
       minDiff = diff;
       bestSector = sector;
     }
   }
   
+  console.log(`✅ Best match: sector ID ${bestSector.id} with diff ${minDiff}`);
   return bestSector.id;
 }
