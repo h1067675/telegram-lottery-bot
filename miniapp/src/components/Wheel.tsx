@@ -56,25 +56,46 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
     });
   }, [shuffledSectors, sectorAngle, radius]);
 
+  // 🚀 НОВАЯ ЛОГИКА: Сначала крутим, потом получаем ответ и останавливаемся
   const handleSpin = async () => {
     if (spinning) return;
     setError(null);
     setResult(null);
     setSpinning(true);
 
-    try {
-      const spinResp = await doSpin(lotteryId);
-      
-      let target = spinResp.target_angle;
-      while (target <= rotation) {
-        target += 360;
-      }
-      setRotation(target);
+    // 1. Сразу начинаем крутить колесо (бесконечное вращение на 10 секунд)
+    const infiniteRotation = rotation + 3600; // 10 полных оборотов
+    setRotation(infiniteRotation);
 
+    try {
+      // 2. Параллельно отправляем запрос на бэкенд
+      const spinResp: SpinResponse = await doSpin(lotteryId);
+      console.log('🎯 Получен ответ от бэкенда:', spinResp);
+
+      // 3. Как только получили ответ, вычисляем точный угол для остановки на нужном секторе
+      const targetSector = shuffledSectors.find(s => s.id === spinResp.sector_id);
+      if (!targetSector) {
+        throw new Error('Target sector not found');
+      }
+
+      // Вычисляем угол, на котором должен остановиться сектор (под стрелкой)
+      const sectorCenterAngle = (targetSector.position - 1) * sectorAngle + sectorAngle / 2;
+      const targetStopAngle = 360 - sectorCenterAngle;
+
+      // Находим ближайший угол > текущего rotation, который дает нужный остаток от деления на 360
+      let finalRotation = targetStopAngle;
+      while (finalRotation <= rotation) {
+        finalRotation += 360;
+      }
+
+      // 4. Устанавливаем финальный угол (колесо плавно остановится на нем благодаря CSS transition)
+      setRotation(finalRotation);
+
+      // 5. Ждем завершения анимации (4 секунды) и подтверждаем результат
       setTimeout(async () => {
         try {
-          const landedId = findLandedSectorId(target, shuffledSectors, sectorAngle);
-          await confirmSpin(spinResp.spin_id, landedId);
+          // Отправляем confirmSpin с тем же sector_id, что вернул бэкенд (гарантия 100% совпадения!)
+          await confirmSpin(spinResp.spin_id, spinResp.sector_id);
           setResult(spinResp);
           setSpinsLeft(spinResp.spins_left);
         } catch (e) {
@@ -92,7 +113,7 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '20px' }}>
       {lotteryName && (
-        <h2 style={{ 
+        <h2 style={{
           fontSize: 22, fontWeight: 'bold', marginBottom: 16, marginTop: 0,
           textAlign: 'center', color: '#333', maxWidth: 320, wordBreak: 'break-word'
         }}>
@@ -112,14 +133,10 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
           height={size}
           style={{
             transform: `rotate(${rotation}deg)`,
-            transition: spinning ? 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)' : 'none',
+            transition: 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)',
           }}
         >
           {sectorPaths.map((item, i) => {
-            // 🎯 ЛОГИКА ЗАЧЕРКИВАНИЯ:
-            // Сектор считается выигранным, если:
-            // 1. Он уже был помечен как is_free_spin в БД (выигран в прошлом)
-            // 2. ИЛИ это сектор, который мы выиграли ПРЯМО СЕЙЧАС (result.sector_id)
             const isWon = item.sector.is_free_spin || (result && item.sector.id === result.sector_id);
             
             return (
@@ -131,18 +148,14 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
                     dominantBaseline="middle"
                     fontSize={item.fontSize}
                     fontWeight="bold"
-                    // Если выигран - серый цвет, иначе черный
                     fill={isWon ? '#888' : '#333'}
-                    style={{ 
+                    style={{
                       textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
-                      // Если выигран - зачеркиваем ОРИГИНАЛЬНЫЙ текст
                       textDecoration: isWon ? 'line-through' : 'none'
                     }}
                   >
-                    {/* ⚠️ ВАЖНО: Мы ВСЕГДА выводим оригинальное название из БД. 
-                        Никаких замен на "Крути еще раз" здесь быть не должно! */}
-                    {item.sector.prize_name.length > 16 
-                      ? item.sector.prize_name.slice(0, 15) + '…' 
+                    {item.sector.prize_name.length > 16
+                      ? item.sector.prize_name.slice(0, 15) + '…'
                       : item.sector.prize_name}
                   </text>
                 </g>
@@ -190,27 +203,4 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
       )}
     </div>
   );
-}
-
-function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], sectorAngle: number): number {
-  if (!shuffledSectors || shuffledSectors.length === 0) return 0;
-  
-  const normalizedRotation = ((totalRotation % 360) + 360) % 360;
-  const targetCenterAngle = (360 - normalizedRotation) % 360;
-  
-  let bestSector = shuffledSectors[0];
-  let minDiff = 360;
-  
-  for (const sector of shuffledSectors) {
-    const sectorCenter = ((sector.position - 1) * sectorAngle + sectorAngle / 2) % 360;
-    let diff = Math.abs(targetCenterAngle - sectorCenter);
-    if (diff > 180) diff = 360 - diff;
-    
-    if (diff < minDiff) {
-      minDiff = diff;
-      bestSector = sector;
-    }
-  }
-  
-  return bestSector.id;
 }

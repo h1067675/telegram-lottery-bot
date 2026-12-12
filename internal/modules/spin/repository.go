@@ -27,25 +27,19 @@ func NewRepository(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
 }
 
-// WonPrizeDTO — DTO для отображения выигранного подарка дарителю
 type WonPrizeDTO struct {
-	SpinResultID int64
-	PrizeName    string
-	IsFreeSpin   bool
-	SpinNumber   int
-	WonAt        time.Time
-	// Статус исполнения (если запроса ещё не было — nil)
+	SpinResultID      int64
+	PrizeName         string
+	IsFreeSpin        bool
+	SpinNumber        int
+	WonAt             time.Time
 	FulfillmentID     *int64
 	FulfillmentStatus *domain.FulfillmentStatus
 }
 
 func (r *Repository) GetLotteryForSpin(ctx context.Context, lotteryID uuid.UUID, receiverTelegramID int64) (*domain.Lottery, error) {
 	var l domain.Lottery
-	err := r.db.QueryRow(ctx, `
-		SELECT l.id, l.creator_id, l.receiver_id, l.sectors_count, l.total_spins, l.spins_left, l.status
-		FROM lotteries l
-		JOIN users u ON u.id = l.receiver_id
-		WHERE l.id = $1 AND u.telegram_id = $2`, lotteryID, receiverTelegramID).
+	err := r.db.QueryRow(ctx, `SELECT l.id, l.creator_id, l.receiver_id, l.sectors_count, l.total_spins, l.spins_left, l.status FROM lotteries l JOIN users u ON u.id = l.receiver_id WHERE l.id = $1 AND u.telegram_id = $2`, lotteryID, receiverTelegramID).
 		Scan(&l.ID, &l.CreatorID, &l.ReceiverID, &l.SectorsCount, &l.TotalSpins, &l.SpinsLeft, &l.Status)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -63,9 +57,7 @@ func (r *Repository) GetLotteryForSpin(ctx context.Context, lotteryID uuid.UUID,
 }
 
 func (r *Repository) GetSectors(ctx context.Context, lotteryID uuid.UUID) ([]domain.Sector, error) {
-	rows, err := r.db.Query(ctx, `
-		SELECT id, lottery_id, position, prize_name, is_free_spin
-		FROM lottery_sectors WHERE lottery_id = $1 ORDER BY position ASC`, lotteryID)
+	rows, err := r.db.Query(ctx, `SELECT id, lottery_id, position, prize_name, is_free_spin FROM lottery_sectors WHERE lottery_id = $1 ORDER BY position ASC`, lotteryID)
 	if err != nil {
 		return nil, err
 	}
@@ -84,8 +76,7 @@ func (r *Repository) GetSectors(ctx context.Context, lotteryID uuid.UUID) ([]dom
 
 func (r *Repository) GetNextSpinNumber(ctx context.Context, lotteryID uuid.UUID) (int, error) {
 	var n int
-	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(MAX(spin_number), 0) + 1 FROM spin_results WHERE lottery_id = $1`, lotteryID).Scan(&n)
+	err := r.db.QueryRow(ctx, `SELECT COALESCE(MAX(spin_number), 0) + 1 FROM spin_results WHERE lottery_id = $1`, lotteryID).Scan(&n)
 	return n, err
 }
 
@@ -118,9 +109,7 @@ func (r *Repository) SaveSpin(ctx context.Context, spin *domain.SpinResult, decr
 
 func (r *Repository) GetSpinByID(ctx context.Context, spinID int64) (*domain.SpinResult, error) {
 	var s domain.SpinResult
-	err := r.db.QueryRow(ctx, `
-		SELECT id, lottery_id, spin_number, sector_id, prize_name, is_free_spin, target_angle, confirmed, created_at
-		FROM spin_results WHERE id = $1`, spinID).
+	err := r.db.QueryRow(ctx, `SELECT id, lottery_id, spin_number, sector_id, prize_name, is_free_spin, target_angle, confirmed, created_at FROM spin_results WHERE id = $1`, spinID).
 		Scan(&s.ID, &s.LotteryID, &s.SpinNumber, &s.SectorID, &s.PrizeName, &s.IsFreeSpin, &s.TargetAngle, &s.Confirmed, &s.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -143,14 +132,7 @@ func (r *Repository) GetSpinsLeft(ctx context.Context, lotteryID uuid.UUID) (int
 }
 
 func (r *Repository) GetWonPrizes(ctx context.Context, lotteryID uuid.UUID) ([]WonPrizeDTO, error) {
-	rows, err := r.db.Query(ctx, `
-		SELECT 
-			s.id, s.prize_name, s.is_free_spin, s.spin_number, s.created_at,
-			f.id, f.status
-		FROM spin_results s
-		LEFT JOIN fulfillment_requests f ON f.spin_result_id = s.id
-		WHERE s.lottery_id = $1 AND s.is_free_spin = FALSE
-		ORDER BY s.spin_number ASC`, lotteryID)
+	rows, err := r.db.Query(ctx, `SELECT s.id, s.prize_name, s.is_free_spin, s.spin_number, s.created_at, f.id, f.status FROM spin_results s LEFT JOIN fulfillment_requests f ON f.spin_result_id = s.id WHERE s.lottery_id = $1 AND s.is_free_spin = FALSE ORDER BY s.spin_number ASC`, lotteryID)
 	if err != nil {
 		return nil, err
 	}
@@ -183,8 +165,7 @@ func (r *Repository) GetLotteryIDBySpinID(ctx context.Context, spinID int64) (uu
 	return lotteryID, nil
 }
 
-// MarkSectorAsFreeSpin помечает сектор как уже выигранный (is_free_spin = TRUE),
-// сохраняя оригинальное название подарка, чтобы на фронтенде оно отображалось зачеркнутым.
+// MarkSectorAsFreeSpin помечает сектор как уже выигранный, сохраняя оригинальное название
 func (r *Repository) MarkSectorAsFreeSpin(ctx context.Context, sectorID int64) error {
 	_, err := r.db.Exec(ctx, `UPDATE lottery_sectors SET is_free_spin = TRUE WHERE id = $1`, sectorID)
 	return err

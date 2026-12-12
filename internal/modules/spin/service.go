@@ -15,7 +15,7 @@ import (
 type Service struct {
 	repo     *Repository
 	rdb      *redis.Client
-	notifier SpinsDepletedNotifier // <-- ДОБАВИТЬ
+	notifier SpinsDepletedNotifier
 }
 
 func NewService(repo *Repository, rdb *redis.Client, notifier SpinsDepletedNotifier) *Service {
@@ -27,45 +27,47 @@ type SpinsDepletedNotifier interface {
 	OnSpinsDepleted(ctx context.Context, lotteryID uuid.UUID) error
 }
 
+// 🚀 ДОБАВЛЕНО: SectorID в ответ, чтобы фронтенд точно знал, на каком секторе остановиться
 type SpinResponse struct {
 	SpinID      int64   `json:"spin_id"`
+	SectorID    int64   `json:"sector_id"` // <-- ДОБАВЛЕНО
 	TargetAngle float64 `json:"target_angle"`
 	PrizeName   string  `json:"prize_name"`
 	IsFreeSpin  bool    `json:"is_free_spin"`
 	SpinsLeft   int     `json:"spins_left"`
 }
 
-func (s *Service) DoSpin(ctx context.Context, lotteryID uuid.UUID, receiverTelegramID int64) (*SpinResponse, error) {
+func (s *Service) DoSpin(ctx context.Context, lotteryID uuid.UUID, receiverTelegramID int64) (SpinResponse, error) {
 	// 1. Redis-блокировка (защита от параллельных спинов)
 	lockKey := fmt.Sprintf("spin_lock:%s", lotteryID.String())
 	ok, err := s.rdb.SetNX(ctx, lockKey, 1, 10*time.Second).Result()
 	if err != nil {
-		return nil, err
+		return SpinResponse{}, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("лотерея уже обрабатывается, попробуйте через секунду")
+		return SpinResponse{}, fmt.Errorf("лотерея уже обрабатывается, попробуйте через секунду")
 	}
 	defer s.rdb.Del(ctx, lockKey)
 
 	// 2. Загружаем лотерею и проверяем права
 	lottery, err := s.repo.GetLotteryForSpin(ctx, lotteryID, receiverTelegramID)
 	if err != nil {
-		return nil, err
+		return SpinResponse{}, err
 	}
 
 	// 3. Загружаем сектора
 	sectors, err := s.repo.GetSectors(ctx, lotteryID)
 	if err != nil {
-		return nil, err
+		return SpinResponse{}, err
 	}
 	if len(sectors) == 0 {
-		return nil, fmt.Errorf("no sectors found")
+		return SpinResponse{}, fmt.Errorf("no sectors found")
 	}
 
 	// 4. Выбираем случайный сектор (crypto/rand)
 	sectorIdx, err := cryptoRandInt(len(sectors))
 	if err != nil {
-		return nil, err
+		return SpinResponse{}, err
 	}
 	sector := sectors[sectorIdx]
 
@@ -75,7 +77,7 @@ func (s *Service) DoSpin(ctx context.Context, lotteryID uuid.UUID, receiverTeleg
 	// 6. Получаем номер спина
 	spinNumber, err := s.repo.GetNextSpinNumber(ctx, lotteryID)
 	if err != nil {
-		return nil, err
+		return SpinResponse{}, err
 	}
 
 	// 7. Сохраняем результат
@@ -90,25 +92,25 @@ func (s *Service) DoSpin(ctx context.Context, lotteryID uuid.UUID, receiverTeleg
 
 	// Уменьшаем spins_left ТОЛЬКО если это не free_spin
 	if err := s.repo.SaveSpin(ctx, spin, !sector.IsFreeSpin); err != nil {
-		return nil, err
+		return SpinResponse{}, err
 	}
 
 	// 8. Получаем актуальное количество попыток
 	spinsLeft, err := s.repo.GetSpinsLeft(ctx, lotteryID)
 	if err != nil {
-		return nil, err
+		return SpinResponse{}, err
 	}
 
-	// 9. Если попытки закончились, уведомляем (асинхронно или синхронно, здесь синхронно для простоты)
+	// 9. Если попытки закончились, уведомляем
 	if spinsLeft == 0 && s.notifier != nil {
-		// Игнорируем ошибку уведомления, чтобы не ломать основной флоу спина, но логируем её
 		if err := s.notifier.OnSpinsDepleted(ctx, lotteryID); err != nil {
 			// log error, but don't fail the spin
 		}
 	}
 
-	return &SpinResponse{
+	return SpinResponse{
 		SpinID:      spin.ID,
+		SectorID:    sector.ID, // <-- ДОБАВЛЕНО: передаем ID сектора фронту
 		TargetAngle: targetAngle,
 		PrizeName:   sector.PrizeName,
 		IsFreeSpin:  sector.IsFreeSpin,
@@ -129,7 +131,7 @@ func (s *Service) ConfirmSpin(ctx context.Context, spinID int64, landedSectorID 
 		return fmt.Errorf("mismatch: backend sector %d, frontend sector %d", spin.SectorID, landedSectorID)
 	}
 
-	// <-- ДОБАВЛЕНО: если это был реальный подарок, заменяем его на "Крути ещё раз"
+	// Если это был реальный подарок, помечаем сектор как выигранный
 	if !spin.IsFreeSpin {
 		if err := s.repo.MarkSectorAsFreeSpin(ctx, spin.SectorID); err != nil {
 			return err
@@ -139,28 +141,18 @@ func (s *Service) ConfirmSpin(ctx context.Context, spinID int64, landedSectorID 
 	return s.repo.ConfirmSpin(ctx, spinID)
 }
 
-// calculateTargetAngle вычисляет угол, на который должно повернуться колесо,
-// чтобы стрелка (сверху, на 0°) указывала на нужный сектор.
+// calculateTargetAngle вычисляет угол, на который должно повернуться колесо
 func calculateTargetAngle(position int, sectorsCount int) float64 {
 	sectorAngle := 360.0 / float64(sectorsCount)
-	// Центр сектора (позиция 1 = первый сектор, угол 0..sectorAngle)
 	centerOfSector := float64(position-1)*sectorAngle + sectorAngle/2.0
-
-	// Чтобы стрелка (вверху) указала на сектор, колесо должно повернуться на:
 	baseAngle := 360.0 - centerOfSector
-
-	// Добавляем несколько полных оборотов для красоты (5-8 оборотов)
-	fullRotations := 5 + randInt(4) // 5..8
+	fullRotations := 5 + randInt(4)
 	baseAngle += 360.0 * float64(fullRotations)
-
-	// Небольшой jitter для естественности (±20% от ширины сектора)
 	jitter := (randFloat() - 0.5) * sectorAngle * 0.4
 	baseAngle += jitter
-
 	return baseAngle
 }
 
-// cryptoRandInt возвращает криптографически случайное число от 0 до max-1
 func cryptoRandInt(max int) (int, error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(int64(max)))
 	if err != nil {
@@ -169,13 +161,11 @@ func cryptoRandInt(max int) (int, error) {
 	return int(n.Int64()), nil
 }
 
-// randInt — для полных оборотов (не критично к криптографии)
 func randInt(max int) int {
 	n, _ := rand.Int(rand.Reader, big.NewInt(int64(max+1)))
 	return int(n.Int64())
 }
 
-// randFloat — случайное число от 0 до 1
 func randFloat() float64 {
 	n, _ := rand.Int(rand.Reader, big.NewInt(10000))
 	return float64(n.Int64()) / 10000.0
