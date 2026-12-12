@@ -183,7 +183,8 @@ func (h *Handler) HandleGiftedLotteries(ctx context.Context, msg *domain.Message
 
 	return &domain.SendMessageRequest{
 		ChatID:      msg.ChatID,
-		Text:        "🎁 Ваши подаренные лотереи. Выберите одну, чтобы увидеть выигранные подарки:",
+		Text:        "🎁 <b>Ваши подаренные лотереи.</b> Выберите одну, чтобы увидеть выигранные подарки:", // <-- Изменено на HTML
+		ParseMode:   "HTML",                                                                               // <-- Изменено с "Markdown" на "HTML"
 		ReplyMarkup: domain.NewInlineKeyboardMarkup(rows...),
 	}
 }
@@ -271,7 +272,7 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 	}
 
 	var text strings.Builder
-	text.WriteString("🎡 **Ваши активные лотереи:**\n\n")
+	text.WriteString("🎡 <b>Ваши активные лотереи:</b>\n\n") // <-- Изменено на HTML
 
 	var rows [][]domain.InlineKeyboardButton
 	for _, l := range lotteries {
@@ -299,7 +300,7 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 	req := &domain.SendMessageRequest{
 		ChatID:    msg.ChatID,
 		Text:      text.String(),
-		ParseMode: "Markdown",
+		ParseMode: "HTML", // <-- Изменено с "Markdown" на "HTML"
 	}
 	if len(rows) > 0 {
 		req.ReplyMarkup = domain.NewInlineKeyboardMarkup(rows...)
