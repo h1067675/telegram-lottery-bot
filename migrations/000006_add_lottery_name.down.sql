@@ -1,0 +1,1 @@
+ALTER TABLE lotteries DROP COLUMN IF EXISTS name;
