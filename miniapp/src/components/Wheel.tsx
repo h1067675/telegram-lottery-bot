@@ -119,9 +119,10 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
           }}
         >
           {sectorPaths.map((item, i) => {
-            // 🎨 ЗАЧЕРКИВАНИЕ: Если сектор помечен как is_free_spin, значит он уже был выигран 
-            // и бэкенд заменил его на "🔄 Крути ещё раз". Мы зачеркиваем его, чтобы показать, что слот "мертв".
-            const isWon = item.sector.is_free_spin;
+            // 🎨 ИДЕАЛЬНОЕ ЗАЧЕРКИВАНИЕ:
+            // 1. item.sector.is_free_spin — если этот слот уже был выигран в предыдущих спинах
+            // 2. result && item.sector.id === result.sector_id — если мы выиграли его ПРЯМО СЕЙЧАС
+            const isWon = item.sector.is_free_spin || (result && item.sector.id === result.sector_id);
             
             return (
               <g key={i}>
@@ -135,7 +136,7 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
                     fill={isWon ? '#888' : '#333'} // Серый цвет для выигранных
                     style={{ 
                       textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
-                      textDecoration: isWon ? 'line-through' : 'none' // <-- ЗДЕСЬ ПРОИСХОДИТ ЗАЧЕРКИВАНИЕ
+                      textDecoration: isWon ? 'line-through' : 'none' // <-- Зачеркивает ОРИГИНАЛЬНОЕ название!
                     }}
                   >
                     {item.sector.prize_name.length > 16 

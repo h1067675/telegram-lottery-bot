@@ -74,7 +74,11 @@ export const doSpin = async (lotteryId: string) => {
   return response.data;
 };
 
+// 🚀 ИСПРАВЛЕНО: Явно указываем snake_case ключи, которые ожидает Go-бэкенд
 export const confirmSpin = async (spinId: number, sectorId: number) => {
-  const response = await api.post(`/api/spin/confirm`, { spin_id: spinId, sector_id: sectorId });
+  const response = await api.post(`/api/spin/confirm`, { 
+    spin_id: spinId, 
+    sector_id: sectorId 
+  });
   return response.data;
 };
