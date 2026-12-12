@@ -25,7 +25,7 @@ type spinRequest struct {
 
 type confirmRequest struct {
 	SpinID         int64 `json:"spin_id"`
-	LandedSectorID int64 `json:"landed_sector_id"`
+	LandedSectorID int64 `json:"sector_id"`
 }
 
 func (h *Handler) Spin(w http.ResponseWriter, r *http.Request) {
@@ -67,9 +67,16 @@ func (h *Handler) Confirm(w http.ResponseWriter, r *http.Request) {
 
 	var req confirmRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		h.log.Error("failed to decode confirm request", "error", err)
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
+
+	// 🔥 ДОБАВЛЕНО: Жесткий лог, чтобы увидеть, что именно распарсил Go
+	h.log.Info("🔥 [BACKEND DEBUG] ПОЛУЧЕН PAYLOAD CONFIRM",
+		"spin_id", req.SpinID,
+		"landed_sector_id", req.LandedSectorID,
+	)
 
 	if err := h.service.ConfirmSpin(r.Context(), req.SpinID, req.LandedSectorID); err != nil {
 		h.log.Error("confirm failed", "error", err, "spin_id", req.SpinID)

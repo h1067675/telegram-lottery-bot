@@ -76,9 +76,12 @@ export const doSpin = async (lotteryId: string) => {
 
 // 🚀 ИСПРАВЛЕНО: Явно указываем snake_case ключи, которые ожидает Go-бэкенд
 export const confirmSpin = async (spinId: number, sectorId: number) => {
-  const response = await api.post(`/api/spin/confirm`, { 
+  const payload = { 
     spin_id: spinId, 
     sector_id: sectorId 
-  });
+  };
+  console.log('🔥 [API] ТОЧНЫЙ PAYLOAD ДЛЯ CONFIRM:', JSON.stringify(payload));
+  
+  const response = await api.post(`/api/spin/confirm`, payload);
   return response.data;
 };
