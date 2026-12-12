@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"lottery-bot/internal/domain"
+	"math/big"
 	"strings"
 )
 
@@ -49,10 +50,10 @@ func (s *Service) Create(ctx context.Context, creatorID int64, name string, sect
 		return nil, fmt.Errorf("количество попыток (%d) не может превышать количество реальных подарков (%d)", totalSpins, len(prizes))
 	}
 
-	// 4. Заполнение остатка "Крути ещё раз"
+	// 4. Создаем все сектора (сначала реальные призы, потом "Крути ещё раз")
 	var sectors []domain.Sector
 	for i := 0; i < sectorsCount; i++ {
-		s := domain.Sector{Position: i + 1}
+		s := domain.Sector{}
 		if i < len(prizes) {
 			s.PrizeName = prizes[i]
 			s.IsFreeSpin = false
@@ -63,15 +64,23 @@ func (s *Service) Create(ctx context.Context, creatorID int64, name string, sect
 		sectors = append(sectors, s)
 	}
 
-	// 5. Генерация токена
+	// 🚀 НОВОЕ: Перемешиваем сектора на бэкенде
+	sectors = shuffleSectors(sectors)
+
+	// 5. Назначаем position после перемешивания
+	for i := range sectors {
+		sectors[i].Position = i + 1
+	}
+
+	// 6. Генерация токена
 	token, err := generateToken()
 	if err != nil {
 		return nil, err
 	}
 
-	// 6. Создание
+	// 7. Создание
 	l := &domain.Lottery{
-		Name:          name, // <-- ДОБАВЛЕНО
+		Name:          name,
 		CreatorID:     creatorID,
 		SectorsCount:  sectorsCount,
 		TotalSpins:    totalSpins,
@@ -84,6 +93,20 @@ func (s *Service) Create(ctx context.Context, creatorID int64, name string, sect
 	}
 
 	return l, nil
+}
+
+// 🚀 НОВОЕ: Перемешивание секторов (Fisher-Yates shuffle)
+func shuffleSectors(sectors []domain.Sector) []domain.Sector {
+	shuffled := make([]domain.Sector, len(sectors))
+	copy(shuffled, sectors)
+
+	for i := len(shuffled) - 1; i > 0; i-- {
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		j := int(n.Int64())
+		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+	}
+
+	return shuffled
 }
 
 func splitPrizes(input string) []string {
