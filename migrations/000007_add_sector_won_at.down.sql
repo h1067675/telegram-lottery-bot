@@ -1,0 +1,1 @@
+ALTER TABLE lottery_sectors DROP COLUMN IF EXISTS won_at;

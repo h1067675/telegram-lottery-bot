@@ -56,45 +56,43 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
     });
   }, [shuffledSectors, sectorAngle, radius]);
 
-  // 🚀 НОВАЯ ЛОГИКА: Сначала крутим, потом получаем ответ и останавливаемся
   const handleSpin = async () => {
     if (spinning) return;
     setError(null);
     setResult(null);
     setSpinning(true);
 
-    // 1. Сразу начинаем крутить колесо (бесконечное вращение на 10 секунд)
-    const infiniteRotation = rotation + 3600; // 10 полных оборотов
-    setRotation(infiniteRotation);
+    // 🚀 ШАГ 1: Сразу начинаем крутить колесо (10 оборотов за 4 секунды)
+    const initialRotation = rotation + 3600;
+    setRotation(initialRotation);
 
     try {
-      // 2. Параллельно отправляем запрос на бэкенд
+      // 🚀 ШАГ 2: Параллельно отправляем запрос на бэкенд
       const spinResp: SpinResponse = await doSpin(lotteryId);
       console.log('🎯 Получен ответ от бэкенда:', spinResp);
 
-      // 3. Как только получили ответ, вычисляем точный угол для остановки на нужном секторе
+      // 🚀 ШАГ 3: Вычисляем точный угол для остановки на нужном секторе
       const targetSector = shuffledSectors.find(s => s.id === spinResp.sector_id);
       if (!targetSector) {
         throw new Error('Target sector not found');
       }
 
-      // Вычисляем угол, на котором должен остановиться сектор (под стрелкой)
       const sectorCenterAngle = (targetSector.position - 1) * sectorAngle + sectorAngle / 2;
       const targetStopAngle = 360 - sectorCenterAngle;
 
-      // Находим ближайший угол > текущего rotation, который дает нужный остаток от деления на 360
+      // Убедимся, что finalRotation больше текущего initialRotation
       let finalRotation = targetStopAngle;
-      while (finalRotation <= rotation) {
+      while (finalRotation < initialRotation) {
         finalRotation += 360;
       }
 
-      // 4. Устанавливаем финальный угол (колесо плавно остановится на нем благодаря CSS transition)
+      // 🚀 ШАГ 4: Устанавливаем финальный угол (колесо плавно остановится)
       setRotation(finalRotation);
 
-      // 5. Ждем завершения анимации (4 секунды) и подтверждаем результат
+      // 🚀 ШАГ 5: Ждем завершения анимации и подтверждаем результат
       setTimeout(async () => {
         try {
-          // Отправляем confirmSpin с тем же sector_id, что вернул бэкенд (гарантия 100% совпадения!)
+          // Используем sector_id из ответа бэкенда (гарантия 100% совпадения!)
           await confirmSpin(spinResp.spin_id, spinResp.sector_id);
           setResult(spinResp);
           setSpinsLeft(spinResp.spins_left);
@@ -136,32 +134,33 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
             transition: 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)',
           }}
         >
-          {sectorPaths.map((item, i) => {
-            const isWon = item.sector.is_free_spin || (result && item.sector.id === result.sector_id);
-            
-            return (
-              <g key={i}>
-                <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
-                <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.5}) rotate(-90)`}>
-                  <text
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                    fontSize={item.fontSize}
-                    fontWeight="bold"
-                    fill={isWon ? '#888' : '#333'}
-                    style={{
-                      textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
-                      textDecoration: isWon ? 'line-through' : 'none'
-                    }}
-                  >
-                    {item.sector.prize_name.length > 16
-                      ? item.sector.prize_name.slice(0, 15) + '…'
-                      : item.sector.prize_name}
-                  </text>
-                </g>
-              </g>
-            );
-          })}
+{sectorPaths.map((item, i) => {
+  // Зачёркиваем только если сектор был выигран (won_at != null)
+  const isWon = item.sector.won_at !== null;
+  
+  return (
+    <g key={i}>
+      <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
+      <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.5}) rotate(-90)`}>
+        <text
+          textAnchor="middle"
+          dominantBaseline="middle"
+          fontSize={item.fontSize}
+          fontWeight="bold"
+          fill={isWon ? '#888' : '#333'}
+          style={{
+            textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
+            textDecoration: isWon ? 'line-through' : 'none'
+          }}
+        >
+          {item.sector.prize_name.length > 16
+            ? item.sector.prize_name.slice(0, 15) + '…'
+            : item.sector.prize_name}
+        </text>
+      </g>
+    </g>
+  );
+})}
         </svg>
       </div>
 
@@ -184,17 +183,22 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
         </div>
       )}
 
-      {result && (
-        <div style={{
-          marginTop: 20, padding: 16, borderRadius: 12, textAlign: 'center', maxWidth: 300,
-          background: result.is_free_spin ? '#FFF3CD' : '#D4EDDA',
-          border: result.is_free_spin ? '1px solid #FFEEBA' : '1px solid #C3E6CB',
-        }}>
-          <div style={{ fontSize: 16, fontWeight: 'bold', color: result.is_free_spin ? '#856404' : '#155724' }}>
-            {result.is_free_spin ? '🔄 Крути ещё раз!' : `🎁 Вы выиграли: ${result.prize_name}`}
-          </div>
-        </div>
-      )}
+{result && (
+  <div style={{
+    marginTop: 20, padding: 16, borderRadius: 12, textAlign: 'center', maxWidth: 300,
+    background: result.is_free_spin || result.already_won ? '#FFF3CD' : '#D4EDDA',
+    border: result.is_free_spin || result.already_won ? '1px solid #FFEEBA' : '1px solid #C3E6CB',
+  }}>
+    <div style={{ fontSize: 16, fontWeight: 'bold', color: result.is_free_spin || result.already_won ? '#856404' : '#155724' }}>
+      {result.already_won
+        ? '🔄 Этот сектор уже был выигран! Крути ещё раз!'
+        : result.is_free_spin 
+          ? '🔄 Крути ещё раз!' 
+          : `🎁 Вы выиграли: ${result.prize_name}`
+      }
+    </div>
+  </div>
+)}
 
       {error && (
         <div style={{ marginTop: 10, color: '#dc3545', fontSize: 14, textAlign: 'center', background: '#f8d7da', padding: '8px 16px', borderRadius: 8 }}>

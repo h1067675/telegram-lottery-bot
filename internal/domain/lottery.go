@@ -35,4 +35,5 @@ type Sector struct {
 	Position   int
 	PrizeName  string
 	IsFreeSpin bool
+	WonAt      *time.Time
 }

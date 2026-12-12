@@ -5,6 +5,7 @@ export interface Sector {
   position: number;
   prize_name: string;
   is_free_spin: boolean;
+  won_at: string | null;
 }
 
 export interface SpinResponse {
@@ -12,6 +13,7 @@ export interface SpinResponse {
   sector_id: number; // <-- ДОБАВЛЕНО: ID сектора, на котором нужно остановиться
   prize_name: string;
   is_free_spin: boolean;
+  already_won: boolean;
   spins_left: number;
   lottery_completed: boolean;
 }

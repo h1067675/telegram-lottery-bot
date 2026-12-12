@@ -16,4 +16,5 @@ type SpinResult struct {
 	TargetAngle float64
 	Confirmed   bool
 	CreatedAt   time.Time
+	WonAt       *time.Time
 }

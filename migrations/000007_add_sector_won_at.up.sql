@@ -1,0 +1,1 @@
+ALTER TABLE lottery_sectors ADD COLUMN won_at TIMESTAMP NULL;
