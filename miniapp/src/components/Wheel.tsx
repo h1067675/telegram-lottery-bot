@@ -65,7 +65,6 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
     try {
       const spinResp = await doSpin(lotteryId);
       
-      // Гарантируем вращение только вперед, сохраняя нужный остаток от деления на 360
       let target = spinResp.target_angle;
       while (target <= rotation) {
         target += 360;
@@ -75,8 +74,6 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
       setTimeout(async () => {
         try {
           const landedId = findLandedSectorId(target, shuffledSectors, sectorAngle);
-          console.log('🎯 Frontend calculated landed sector ID:', landedId);
-          
           await confirmSpin(spinResp.spin_id, landedId);
           setResult(spinResp);
           setSpinsLeft(spinResp.spins_left);
@@ -119,9 +116,10 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
           }}
         >
           {sectorPaths.map((item, i) => {
-            // 🎨 ИДЕАЛЬНОЕ ЗАЧЕРКИВАНИЕ:
-            // 1. item.sector.is_free_spin — если этот слот уже был выигран в предыдущих спинах
-            // 2. result && item.sector.id === result.sector_id — если мы выиграли его ПРЯМО СЕЙЧАС
+            // 🎯 ЛОГИКА ЗАЧЕРКИВАНИЯ:
+            // Сектор считается выигранным, если:
+            // 1. Он уже был помечен как is_free_spin в БД (выигран в прошлом)
+            // 2. ИЛИ это сектор, который мы выиграли ПРЯМО СЕЙЧАС (result.sector_id)
             const isWon = item.sector.is_free_spin || (result && item.sector.id === result.sector_id);
             
             return (
@@ -133,12 +131,16 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
                     dominantBaseline="middle"
                     fontSize={item.fontSize}
                     fontWeight="bold"
-                    fill={isWon ? '#888' : '#333'} // Серый цвет для выигранных
+                    // Если выигран - серый цвет, иначе черный
+                    fill={isWon ? '#888' : '#333'}
                     style={{ 
                       textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
-                      textDecoration: isWon ? 'line-through' : 'none' // <-- Зачеркивает ОРИГИНАЛЬНОЕ название!
+                      // Если выигран - зачеркиваем ОРИГИНАЛЬНЫЙ текст
+                      textDecoration: isWon ? 'line-through' : 'none'
                     }}
                   >
+                    {/* ⚠️ ВАЖНО: Мы ВСЕГДА выводим оригинальное название из БД. 
+                        Никаких замен на "Крути еще раз" здесь быть не должно! */}
                     {item.sector.prize_name.length > 16 
                       ? item.sector.prize_name.slice(0, 15) + '…' 
                       : item.sector.prize_name}
@@ -190,34 +192,19 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
   );
 }
 
-// 🚀 АБСОЛЮТНО ТОЧНАЯ МАТЕМАТИКА (зеркальная логике бэкенда)
 function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], sectorAngle: number): number {
-  if (!shuffledSectors || shuffledSectors.length === 0) {
-    console.warn('shuffledSectors is empty!');
-    return 0;
-  }
+  if (!shuffledSectors || shuffledSectors.length === 0) return 0;
   
-  // 1. Нормализуем угол вращения (остаток от деления на 360)
   const normalizedRotation = ((totalRotation % 360) + 360) % 360;
-  
-  // 2. Угол, который должен быть в центре сектора, чтобы он оказался наверху (под стрелкой).
-  // Это точная обратная формула из backend: baseAngle = 360 - centerOfSector
   const targetCenterAngle = (360 - normalizedRotation) % 360;
   
   let bestSector = shuffledSectors[0];
   let minDiff = 360;
   
-  console.log(`🔍 Calculating for rotation: ${totalRotation}, normalized: ${normalizedRotation}, targetCenter: ${targetCenterAngle}`);
-
-  // 3. Ищем сектор, чей центр (рассчитанный по его ПОЗИЦИИ, как это делает бэкенд) 
-  // ближе всего к целевому углу. Это автоматически компенсирует jitter бэкенда.
   for (const sector of shuffledSectors) {
     const sectorCenter = ((sector.position - 1) * sectorAngle + sectorAngle / 2) % 360;
-    
     let diff = Math.abs(targetCenterAngle - sectorCenter);
-    if (diff > 180) diff = 360 - diff; // Учитываем переход через 0/360
-    
-    console.log(`  Sector pos: ${sector.position}, id: ${sector.id}, center: ${sectorCenter}, diff: ${diff}`);
+    if (diff > 180) diff = 360 - diff;
     
     if (diff < minDiff) {
       minDiff = diff;
@@ -225,6 +212,5 @@ function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], se
     }
   }
   
-  console.log(`✅ Best match: sector ID ${bestSector.id} with diff ${minDiff}`);
   return bestSector.id;
 }
