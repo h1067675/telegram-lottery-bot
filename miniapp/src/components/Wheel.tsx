@@ -131,25 +131,33 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
             transition: spinning ? 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)' : 'none',
           }}
         >
-          {sectorPaths.map((item, i) => (
-            <g key={i}>
-              <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
-              <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.5}) rotate(-90)`}>
-                <text
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  fontSize={item.fontSize}
-                  fontWeight="bold"
-                  fill="#333"
-                  style={{ textShadow: '0px 1px 2px rgba(255,255,255,0.8)' }}
-                >
-                  {item.sector.prize_name.length > 16 
-                    ? item.sector.prize_name.slice(0, 15) + '…' 
-                    : item.sector.prize_name}
-                </text>
+          {sectorPaths.map((item, i) => {
+            // 🎨 ВИЗУАЛИЗАЦИЯ: если сектор уже был выигран (is_free_spin), делаем его серым и зачеркнутым
+            const isWon = item.sector.is_free_spin || item.sector.prize_name.includes('Крути ещё раз');
+            
+            return (
+              <g key={i}>
+                <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
+                <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.5}) rotate(-90)`}>
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fontSize={item.fontSize}
+                    fontWeight="bold"
+                    fill={isWon ? '#888' : '#333'} // <-- Серый цвет для выигранных
+                    style={{ 
+                      textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
+                      textDecoration: isWon ? 'line-through' : 'none' // <-- Зачеркивание!
+                    }}
+                  >
+                    {item.sector.prize_name.length > 16 
+                      ? item.sector.prize_name.slice(0, 15) + '…' 
+                      : item.sector.prize_name}
+                  </text>
+                </g>
               </g>
-            </g>
-          ))}
+            );
+          })}
         </svg>
       </div>
 
@@ -204,12 +212,33 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
   );
 }
 
-// 🚀 ИСПРАВЛЕНО: Math.round вместо Math.floor для компенсации джиттера бэкенда
+// 🚀 АБСОЛЮТНО ТОЧНАЯ МАТЕМАТИКА (зеркальная отражению логики бэкенда)
 function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], sectorAngle: number): number {
-  if (shuffledSectors.length === 0) return 0; // Защита
-  const normalized = ((totalRotation % 360) + 360) % 360;
-  const raw = (-sectorAngle / 2 - normalized) / sectorAngle;
-  const rounded = Math.round(raw);
-  const idx = ((rounded % shuffledSectors.length) + shuffledSectors.length) % shuffledSectors.length;
-  return shuffledSectors[idx].id;
+  if (shuffledSectors.length === 0) return 0;
+  
+  // 1. Нормализуем угол вращения (остаток от деления на 360)
+  const normalizedRotation = ((totalRotation % 360) + 360) % 360;
+  
+  // 2. Угол, который должен быть в центре сектора, чтобы он оказался наверху (под стрелкой).
+  // Это обратная формула из backend: baseAngle = 360 - centerOfSector
+  const targetCenterAngle = (360 - normalizedRotation) % 360;
+  
+  let bestSector = shuffledSectors[0];
+  let minDiff = 360;
+  
+  // 3. Ищем сектор, чей центр (рассчитанный по его ПОЗИЦИИ, как это делает бэкенд) 
+  // ближе всего к целевому углу. Это автоматически компенсирует jitter бэкенда.
+  for (const sector of shuffledSectors) {
+    const sectorCenter = ((sector.position - 1) * sectorAngle + sectorAngle / 2) % 360;
+    
+    let diff = Math.abs(targetCenterAngle - sectorCenter);
+    if (diff > 180) diff = 360 - diff; // Учитываем переход через 0/360
+    
+    if (diff < minDiff) {
+      minDiff = diff;
+      bestSector = sector;
+    }
+  }
+  
+  return bestSector.id;
 }
