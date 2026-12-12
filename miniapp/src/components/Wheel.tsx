@@ -17,7 +17,6 @@ function shuffleArray<T>(array: T[]): T[] {
 }
 
 export function Wheel({ lotteryId }: WheelProps) {
-  // Удалили sectors и setSectors, оставили только shuffledSectors
   const [shuffledSectors, setShuffledSectors] = useState<Sector[]>([]);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
@@ -28,7 +27,7 @@ export function Wheel({ lotteryId }: WheelProps) {
   useEffect(() => {
     fetchSectors(lotteryId)
       .then((data) => {
-        setShuffledSectors(shuffleArray(data)); // Сразу сохраняем перемешанный массив
+        setShuffledSectors(shuffleArray(data));
       })
       .catch(() => setError('Не удалось загрузить сектора'));
   }, [lotteryId]);
@@ -66,15 +65,24 @@ export function Wheel({ lotteryId }: WheelProps) {
     try {
       const spinResp = await doSpin(lotteryId);
       console.log('Spin response:', spinResp);
-      const newRotation = rotation + spinResp.target_angle;
-      setRotation(newRotation);
+      
+      // 🚀 ИСПРАВЛЕНИЕ 1: Бэкенд возвращает абсолютный угол. 
+      // Мы должны убедиться, что новый угол строго больше текущего (для анимации вперед), 
+      // но имеет тот же остаток от деления на 360, что и целевой угол бэкенда.
+      let target = spinResp.target_angle;
+      while (target <= rotation) {
+        target += 360;
+      }
+      setRotation(target);
 
       setTimeout(async () => {
         try {
-          await confirmSpin(spinResp.spin_id, findLandedSectorId(newRotation, shuffledSectors, sectorAngle));
+          // Передаем именно 'target', так как он содержит корректный абсолютный угол
+          await confirmSpin(spinResp.spin_id, findLandedSectorId(target, shuffledSectors, sectorAngle));
           setResult(spinResp);
           setSpinsLeft(spinResp.spins_left);
         } catch (e) {
+          console.error('Confirm spin error:', e);
           setError('Ошибка подтверждения результата');
         }
         setSpinning(false);
@@ -114,7 +122,6 @@ export function Wheel({ lotteryId }: WheelProps) {
             <g key={i}>
               <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
               
-              {/* Текст по радиусу: от центра к краю */}
               <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.5}) rotate(-90)`}>
                 <text
                   textAnchor="middle"
@@ -185,9 +192,15 @@ export function Wheel({ lotteryId }: WheelProps) {
   );
 }
 
+// 🚀 ИСПРАВЛЕНИЕ 2: Используем Math.round вместо Math.floor.
+// Это находит БЛИЖАЙШИЙ центр сектора, что идеально компенсирует случайный 
+// jitter (отклонение), который добавляет бэкенд для естественности остановки.
 function findLandedSectorId(totalRotation: number, shuffledSectors: Sector[], sectorAngle: number): number {
   const normalized = ((totalRotation % 360) + 360) % 360;
   const raw = (-sectorAngle / 2 - normalized) / sectorAngle;
-  const idx = Math.floor(((raw % shuffledSectors.length) + shuffledSectors.length) % shuffledSectors.length);
+  
+  const rounded = Math.round(raw);
+  const idx = ((rounded % shuffledSectors.length) + shuffledSectors.length) % shuffledSectors.length;
+  
   return shuffledSectors[idx].id;
 }
