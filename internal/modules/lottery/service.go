@@ -25,7 +25,7 @@ func generateToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil // 8 символов, URL-safe
 }
 
-func (s *Service) Create(ctx context.Context, creatorID int64, sectorsCount int, prizesInput string, totalSpins int) (*domain.Lottery, error) {
+func (s *Service) Create(ctx context.Context, creatorID int64, name string, sectorsCount int, prizesInput string, totalSpins int) (*domain.Lottery, error) {
 	// 1. Проверка лимита
 	count, err := s.repo.CountActiveToday(ctx, creatorID)
 	if err != nil {
@@ -71,6 +71,7 @@ func (s *Service) Create(ctx context.Context, creatorID int64, sectorsCount int,
 
 	// 6. Создание
 	l := &domain.Lottery{
+		Name:          name, // <-- ДОБАВЛЕНО
 		CreatorID:     creatorID,
 		SectorsCount:  sectorsCount,
 		TotalSpins:    totalSpins,
@@ -78,7 +79,6 @@ func (s *Service) Create(ctx context.Context, creatorID int64, sectorsCount int,
 		Status:        domain.StatusPending,
 		DeepLinkToken: token,
 	}
-
 	if err := s.repo.Create(ctx, creatorID, l, sectors); err != nil {
 		return nil, err
 	}

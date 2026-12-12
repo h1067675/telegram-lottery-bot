@@ -128,6 +128,14 @@ func (s *Service) ConfirmSpin(ctx context.Context, spinID int64, landedSectorID 
 	if spin.SectorID != landedSectorID {
 		return fmt.Errorf("mismatch: backend sector %d, frontend sector %d", spin.SectorID, landedSectorID)
 	}
+
+	// <-- ДОБАВЛЕНО: если это был реальный подарок, заменяем его на "Крути ещё раз"
+	if !spin.IsFreeSpin {
+		if err := s.repo.MarkSectorAsFreeSpin(ctx, spin.SectorID); err != nil {
+			return err
+		}
+	}
+
 	return s.repo.ConfirmSpin(ctx, spinID)
 }
 

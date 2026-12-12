@@ -182,3 +182,9 @@ func (r *Repository) GetLotteryIDBySpinID(ctx context.Context, spinID int64) (uu
 	}
 	return lotteryID, nil
 }
+
+// MarkSectorAsFreeSpin заменяет выигранный подарок на "Крути ещё раз"
+func (r *Repository) MarkSectorAsFreeSpin(ctx context.Context, sectorID int64) error {
+	_, err := r.db.Exec(ctx, `UPDATE lottery_sectors SET prize_name = '🔄 Крути ещё раз', is_free_spin = TRUE WHERE id = $1`, sectorID)
+	return err
+}

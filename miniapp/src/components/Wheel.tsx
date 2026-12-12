@@ -3,6 +3,7 @@ import { fetchSectors, doSpin, confirmSpin, type Sector, type SpinResponse } fro
 
 interface WheelProps {
   lotteryId: string;
+  lotteryName?: string;
 }
 
 const COLORS = ['#FF6B6B', '#4ECDC4', '#FFE66D', '#95E1D3', '#F38181', '#AA96DA', '#A8E6CF', '#FFD3B6', '#FFAAA5', '#FF8B94', '#B5EAD7', '#C7CEEA'];
@@ -16,7 +17,7 @@ function shuffleArray<T>(array: T[]): T[] {
   return shuffled;
 }
 
-export function Wheel({ lotteryId }: WheelProps) {
+export function Wheel({ lotteryId, lotteryName }: WheelProps) {
   const [shuffledSectors, setShuffledSectors] = useState<Sector[]>([]);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
@@ -95,6 +96,17 @@ export function Wheel({ lotteryId }: WheelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '20px' }}>
+      {lotteryName && (
+      <h2 style={{ 
+          fontSize: 20, 
+          fontWeight: 'bold', 
+          marginBottom: 16,
+          textAlign: 'center',
+          color: '#333'
+        }}>
+          {lotteryName}
+      </h2>
+      )}
       <div style={{ position: 'relative', width: size, height: size }}>
         <div style={{
           position: 'absolute',

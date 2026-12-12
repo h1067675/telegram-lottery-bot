@@ -44,12 +44,11 @@ func (r *Repository) Create(ctx context.Context, creatorTelegramID int64, l *dom
 	}
 	defer tx.Rollback(ctx)
 
-	// Используем подзапрос, чтобы найти внутренний ID пользователя по telegram_id
 	err = tx.QueryRow(ctx, `
-		INSERT INTO lotteries (creator_id, sectors_count, total_spins, spins_left, status, deep_link_token)
-		VALUES ((SELECT id FROM users WHERE telegram_id = $1), $2, $3, $4, $5, $6)
+		INSERT INTO lotteries (creator_id, name, sectors_count, total_spins, spins_left, status, deep_link_token)
+		VALUES ((SELECT id FROM users WHERE telegram_id = $1), $2, $3, $4, $5, $6, $7)
 		RETURNING id`,
-		creatorTelegramID, l.SectorsCount, l.TotalSpins, l.SpinsLeft, l.Status, l.DeepLinkToken,
+		creatorTelegramID, l.Name, l.SectorsCount, l.TotalSpins, l.SpinsLeft, l.Status, l.DeepLinkToken,
 	).Scan(&l.ID)
 	if err != nil {
 		return err
@@ -71,10 +70,8 @@ func (r *Repository) Create(ctx context.Context, creatorTelegramID int64, l *dom
 
 func (r *Repository) GetByToken(ctx context.Context, token string) (*domain.Lottery, error) {
 	var l domain.Lottery
-	err := r.db.QueryRow(ctx, `
-		SELECT id, creator_id, receiver_id, sectors_count, total_spins, spins_left, status, deep_link_token, created_at, completed_at, final_notif_sent
-		FROM lotteries WHERE deep_link_token = $1`, token).
-		Scan(&l.ID, &l.CreatorID, &l.ReceiverID, &l.SectorsCount, &l.TotalSpins, &l.SpinsLeft, &l.Status, &l.DeepLinkToken, &l.CreatedAt, &l.CompletedAt, &l.FinalNotifSent)
+	err := r.db.QueryRow(ctx, `SELECT id, name, creator_id, receiver_id, sectors_count, total_spins, spins_left, status, deep_link_token, created_at, completed_at, final_notif_sent FROM lotteries WHERE deep_link_token = $1`, token).
+		Scan(&l.ID, &l.Name, &l.CreatorID, &l.ReceiverID, &l.SectorsCount, &l.TotalSpins, &l.SpinsLeft, &l.Status, &l.DeepLinkToken, &l.CreatedAt, &l.CompletedAt, &l.FinalNotifSent)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrLotteryNotFound
@@ -95,12 +92,7 @@ func (r *Repository) Accept(ctx context.Context, lotteryID uuid.UUID, receiverTe
 
 // GetCreatedByUser теперь принимает telegram_id
 func (r *Repository) GetCreatedByUser(ctx context.Context, telegramID int64) ([]domain.Lottery, error) {
-	rows, err := r.db.Query(ctx, `
-		SELECT l.id, l.creator_id, l.receiver_id, l.sectors_count, l.total_spins, l.spins_left, l.status, l.deep_link_token, l.created_at, l.completed_at, l.final_notif_sent
-		FROM lotteries l
-		JOIN users u ON u.id = l.creator_id
-		WHERE u.telegram_id = $1 
-		ORDER BY l.created_at DESC`, telegramID)
+	rows, err := r.db.Query(ctx, `SELECT l.id, l.name, l.creator_id, l.receiver_id, l.sectors_count, l.total_spins, l.spins_left, l.status, l.deep_link_token, l.created_at, l.completed_at, l.final_notif_sent FROM lotteries l JOIN users u ON u.id = l.creator_id WHERE u.telegram_id = $1 ORDER BY l.created_at DESC`, telegramID)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +101,7 @@ func (r *Repository) GetCreatedByUser(ctx context.Context, telegramID int64) ([]
 	var lotteries []domain.Lottery
 	for rows.Next() {
 		var l domain.Lottery
-		if err := rows.Scan(&l.ID, &l.CreatorID, &l.ReceiverID, &l.SectorsCount, &l.TotalSpins, &l.SpinsLeft, &l.Status, &l.DeepLinkToken, &l.CreatedAt, &l.CompletedAt, &l.FinalNotifSent); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.CreatorID, &l.ReceiverID, &l.SectorsCount, &l.TotalSpins, &l.SpinsLeft, &l.Status, &l.DeepLinkToken, &l.CreatedAt, &l.CompletedAt, &l.FinalNotifSent); err != nil {
 			return nil, err
 		}
 		lotteries = append(lotteries, l)
@@ -119,12 +111,7 @@ func (r *Repository) GetCreatedByUser(ctx context.Context, telegramID int64) ([]
 
 // GetReceivedByUser теперь принимает telegram_id
 func (r *Repository) GetReceivedByUser(ctx context.Context, telegramID int64) ([]domain.Lottery, error) {
-	rows, err := r.db.Query(ctx, `
-		SELECT l.id, l.creator_id, l.receiver_id, l.sectors_count, l.total_spins, l.spins_left, l.status, l.deep_link_token, l.created_at, l.completed_at, l.final_notif_sent
-		FROM lotteries l
-		JOIN users u ON u.id = l.receiver_id
-		WHERE u.telegram_id = $1 
-		ORDER BY l.created_at DESC`, telegramID)
+	rows, err := r.db.Query(ctx, `SELECT l.id, l.name, l.creator_id, l.receiver_id, l.sectors_count, l.total_spins, l.spins_left, l.status, l.deep_link_token, l.created_at, l.completed_at, l.final_notif_sent FROM lotteries l JOIN users u ON u.id = l.receiver_id WHERE u.telegram_id = $1 ORDER BY l.created_at DESC`, telegramID)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +120,7 @@ func (r *Repository) GetReceivedByUser(ctx context.Context, telegramID int64) ([
 	var lotteries []domain.Lottery
 	for rows.Next() {
 		var l domain.Lottery
-		if err := rows.Scan(&l.ID, &l.CreatorID, &l.ReceiverID, &l.SectorsCount, &l.TotalSpins, &l.SpinsLeft, &l.Status, &l.DeepLinkToken, &l.CreatedAt, &l.CompletedAt, &l.FinalNotifSent); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.CreatorID, &l.ReceiverID, &l.SectorsCount, &l.TotalSpins, &l.SpinsLeft, &l.Status, &l.DeepLinkToken, &l.CreatedAt, &l.CompletedAt, &l.FinalNotifSent); err != nil {
 			return nil, err
 		}
 		lotteries = append(lotteries, l)

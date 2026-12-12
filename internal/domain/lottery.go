@@ -16,6 +16,7 @@ const (
 
 type Lottery struct {
 	ID             uuid.UUID
+	Name           string
 	CreatorID      int64
 	ReceiverID     *int64 // nil пока не принята
 	SectorsCount   int

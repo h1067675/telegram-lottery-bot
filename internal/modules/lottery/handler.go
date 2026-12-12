@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -34,11 +35,11 @@ func NewHandler(service *Service, fsm *FSM, spinRepo *spin.Repository, botName s
 }
 
 func (h *Handler) HandleCreateStart(ctx context.Context, msg *domain.Message) *domain.SendMessageRequest {
-	data := CreateData{State: StateCreateAwaitCount}
+	data := CreateData{State: StateCreateAwaitName}
 	h.fsm.Set(ctx, msg.From.ID, &data)
 	return &domain.SendMessageRequest{
 		ChatID: msg.ChatID,
-		Text:   "🎡 Создание лотереи\n\nУкажите количество секторов на колесе (от 4 до 12):",
+		Text:   "🎡 Создание лотереи\n\nСначала введите название для вашей лотереи (например, 'День рождения' или 'Новогодняя'): ",
 	}
 }
 
@@ -52,6 +53,23 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 	}
 
 	switch data.State {
+	case StateCreateAwaitName: // <-- ДОБАВЛЕНО: новый шаг
+		name := strings.TrimSpace(msg.Text)
+		if len(name) == 0 || len(name) > 100 {
+			return &domain.SendMessageRequest{
+				ChatID: msg.ChatID,
+				Text:   "❌ Название должно быть от 1 до 100 символов. Попробуйте еще раз:",
+			}
+		}
+		data.Name = name
+		data.State = StateCreateAwaitCount
+		h.fsm.Set(ctx, msg.From.ID, data)
+		return &domain.SendMessageRequest{
+			ChatID:    msg.ChatID,
+			Text:      fmt.Sprintf("✅ Название: <b>%s</b>\n\nТеперь укажите количество секторов на колесе (от 4 до 12):", name),
+			ParseMode: "HTML",
+		}
+
 	case StateCreateAwaitCount:
 		count, err := strconv.Atoi(strings.TrimSpace(msg.Text))
 		if err != nil || count < 4 || count > 12 {
@@ -98,8 +116,8 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 				Text:   "❌ Количество попыток должно быть числом больше 0. Попробуйте еще раз:",
 			}
 		}
-
-		lottery, err := h.service.Create(ctx, msg.From.ID, data.SectorsCount, data.PrizesInput, spins)
+		// <-- ИЗМЕНЕНО: передаем имя в Create
+		lottery, err := h.service.Create(ctx, msg.From.ID, data.Name, data.SectorsCount, data.PrizesInput, spins)
 		if err != nil {
 			if err == ErrDailyLimit {
 				h.fsm.Clear(ctx, msg.From.ID)
@@ -121,18 +139,16 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 				Text:   "Произошла ошибка при создании лотереи.",
 			}
 		}
-
 		h.fsm.Clear(ctx, msg.From.ID)
-
 		deepLink := fmt.Sprintf("https://t.me/%s?start=lot_%s", h.botName, lottery.DeepLinkToken)
 		shareURL := fmt.Sprintf("https://t.me/share/url?url=%s&text=%s",
 			deepLink,
 			"🎁 Дарю тебе лотерею! Крути колесо и выигрывай призы!",
 		)
-
 		return &domain.SendMessageRequest{
-			ChatID: msg.ChatID,
-			Text:   fmt.Sprintf("🎉 Лотерея успешно создана!\n\nСекторов: %d\nПопыток: %d\n\nОтправьте эту ссылку получателю:", lottery.SectorsCount, lottery.TotalSpins),
+			ChatID:    msg.ChatID,
+			Text:      fmt.Sprintf("🎉 Лотерея <b>%s</b> успешно создана!\n\nСекторов: %d\nПопыток: %d\n\nОтправьте эту ссылку получателю:", lottery.Name, lottery.SectorsCount, lottery.TotalSpins),
+			ParseMode: "HTML",
 			ReplyMarkup: domain.NewInlineKeyboardMarkup(
 				[]domain.InlineKeyboardButton{
 					domain.NewInlineKeyboardButtonURL("📤 Поделиться", shareURL),
@@ -149,7 +165,6 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 		Text:   "Непонятная команда. Начните создание заново.",
 	}
 }
-
 func (h *Handler) HandleGiftedLotteries(ctx context.Context, msg *domain.Message) *domain.SendMessageRequest {
 	lotteries, err := h.service.repo.GetCreatedByUser(ctx, msg.From.ID)
 	if err != nil {
@@ -174,8 +189,8 @@ func (h *Handler) HandleGiftedLotteries(ctx context.Context, msg *domain.Message
 		case domain.StatusCompleted:
 			statusEmoji = "✅"
 		}
-		text := fmt.Sprintf("%s #%s (%d/%d попыток)", statusEmoji, l.DeepLinkToken[:6], l.TotalSpins-l.SpinsLeft, l.TotalSpins)
-
+		// <-- ИЗМЕНЕНО: добавлено имя лотереи
+		text := fmt.Sprintf("%s %s (%d/%d попыток)", statusEmoji, l.Name, l.TotalSpins-l.SpinsLeft, l.TotalSpins)
 		rows = append(rows, []domain.InlineKeyboardButton{
 			domain.NewInlineKeyboardButtonCallback(text, fmt.Sprintf("gifted_lottery:%s", l.ID.String())),
 		})
@@ -183,8 +198,8 @@ func (h *Handler) HandleGiftedLotteries(ctx context.Context, msg *domain.Message
 
 	return &domain.SendMessageRequest{
 		ChatID:      msg.ChatID,
-		Text:        "🎁 <b>Ваши подаренные лотереи.</b> Выберите одну, чтобы увидеть выигранные подарки:", // <-- Изменено на HTML
-		ParseMode:   "HTML",                                                                               // <-- Изменено с "Markdown" на "HTML"
+		Text:        "🎁 <b>Ваши подаренные лотереи.</b> Выберите одну, чтобы увидеть выигранные подарки:",
+		ParseMode:   "HTML",
 		ReplyMarkup: domain.NewInlineKeyboardMarkup(rows...),
 	}
 }
@@ -263,7 +278,6 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 			Text:   "❌ Ошибка при загрузке ваших лотерей.",
 		}
 	}
-
 	if len(lotteries) == 0 {
 		return &domain.SendMessageRequest{
 			ChatID: msg.ChatID,
@@ -272,7 +286,7 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 	}
 
 	var text strings.Builder
-	text.WriteString("🎡 <b>Ваши активные лотереи:</b>\n\n") // <-- Изменено на HTML
+	text.WriteString("🎡 <b>Ваши активные лотереи:</b>\n\n")
 
 	var rows [][]domain.InlineKeyboardButton
 	for _, l := range lotteries {
@@ -283,16 +297,16 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 		case domain.StatusCompleted:
 			statusEmoji = "✅"
 		}
-
-		text.WriteString(fmt.Sprintf("%s Лотерея #%s\n", statusEmoji, l.DeepLinkToken))
+		// <-- ИЗМЕНЕНО: добавлено имя лотереи
+		text.WriteString(fmt.Sprintf("%s <b>%s</b>\n", statusEmoji, l.Name))
 		text.WriteString(fmt.Sprintf("   Попыток осталось: %d/%d\n", l.SpinsLeft, l.TotalSpins))
 		text.WriteString(fmt.Sprintf("   Статус: %s\n\n", l.Status))
 
 		if l.Status == domain.StatusActive && l.SpinsLeft > 0 {
-			// Используем внедренный miniAppURL вместо хардкода!
-			miniAppURL := fmt.Sprintf("%s?lottery_id=%s", h.miniAppURL, l.ID.String())
+			// <-- ИЗМЕНЕНО: добавлено имя в URL для отображения на фронтенде
+			miniAppURL := fmt.Sprintf("%s?lottery_id=%s&lottery_name=%s", h.miniAppURL, l.ID.String(), url.QueryEscape(l.Name))
 			rows = append(rows, []domain.InlineKeyboardButton{
-				domain.NewInlineKeyboardButtonWebApp(fmt.Sprintf("🎡 Крутить #%s", l.DeepLinkToken[:6]), miniAppURL),
+				domain.NewInlineKeyboardButtonWebApp(fmt.Sprintf("🎡 Крутить %s", l.Name), miniAppURL),
 			})
 		}
 	}
@@ -300,7 +314,7 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 	req := &domain.SendMessageRequest{
 		ChatID:    msg.ChatID,
 		Text:      text.String(),
-		ParseMode: "HTML", // <-- Изменено с "Markdown" на "HTML"
+		ParseMode: "HTML",
 	}
 	if len(rows) > 0 {
 		req.ReplyMarkup = domain.NewInlineKeyboardMarkup(rows...)
