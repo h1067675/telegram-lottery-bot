@@ -81,7 +81,10 @@ func (s *Service) OnSpinsDepleted(ctx context.Context, lotteryID uuid.UUID) erro
 		return err
 	}
 
-	return s.completion.CheckAndComplete(ctx, lotteryID)
+	if s.completion != nil {
+		return s.completion.CheckAndComplete(ctx, lotteryID)
+	}
+	return nil
 }
 
 func (s *Service) CheckAndComplete(ctx context.Context, lotteryID uuid.UUID) error {
