@@ -66,10 +66,11 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
       const path = `M ${radius} ${radius} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z`;
       const textAngle = i * sectorAngle + sectorAngle / 2;
       const textLen = sector.prize_name.length;
-      const fontSize = textLen > 14 ? 10 : textLen > 9 ? 12 : 14;
+      const fontSize = textLen > 14 ? 10 : textLen > 10 ? 12 : 14;
       return { path, sector, textAngle, fontSize };
     });
   }, [sectors, sectorAngle, radius]);
+
 
   const handleSpin = async () => {
     if (spinning) return;
