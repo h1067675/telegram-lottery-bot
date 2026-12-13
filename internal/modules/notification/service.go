@@ -85,7 +85,7 @@ func (s *Service) OnSpinsDepleted(ctx context.Context, lotteryID uuid.UUID) erro
 	return nil
 }
 
-// 🚀 НОВОЕ: Уведомляет создателя лотереи, что получатель отметил подарок как исполненный
+// 🚀 НОВОЕ: Уведомляет создателя, что получатель отметил подарок как исполненный
 func (s *Service) NotifyCreatorAboutReceiverConfirmation(ctx context.Context, lotteryID uuid.UUID, prizeName string, spinNumber int) error {
 	summary, err := s.repo.GetLotterySummary(ctx, lotteryID)
 	if err != nil {
@@ -96,11 +96,9 @@ func (s *Service) NotifyCreatorAboutReceiverConfirmation(ctx context.Context, lo
 	text := fmt.Sprintf(
 		"✅ <b>Подарок отмечен как исполненный!</b>\n\n"+
 			"🎁 %s (спин #%d)\n"+
-			"Получатель лотереи <b>%s</b> подтвердил, что подарок исполнен.\n\n"+
-			"Поздравляем с успешным завершением приза!",
+			"Получатель лотереи подтвердил, что подарок исполнен.",
 		prizeName,
 		spinNumber,
-		summary.DeepLinkToken,
 	)
 
 	req := &domain.SendMessageRequest{

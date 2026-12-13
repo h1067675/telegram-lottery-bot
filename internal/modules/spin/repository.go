@@ -186,10 +186,10 @@ func (r *Repository) MarkSectorAsWon(ctx context.Context, sectorID int64) error 
 }
 
 // MarkFulfillmentPending помечает спин как ожидающий исполнения получателем
-func (r *Repository) MarkFulfillmentPending(ctx context.Context, spinID int64) error {
+func (r *Repository) MarkFulfillmentPending(ctx context.Context, spinID int64, lotteryID uuid.UUID) error {
 	_, err := r.db.Exec(ctx, `
-		INSERT INTO fulfillment_requests (spin_result_id, status)
-		VALUES ($1, 'pending')
-		ON CONFLICT (spin_result_id) DO UPDATE SET status = 'pending'`, spinID)
+		INSERT INTO fulfillment_requests (spin_result_id, lottery_id, status)
+		VALUES ($1, $2, 'pending')
+		ON CONFLICT (spin_result_id) DO UPDATE SET status = 'pending'`, spinID, lotteryID)
 	return err
 }

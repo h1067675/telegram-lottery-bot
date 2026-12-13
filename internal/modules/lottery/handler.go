@@ -424,7 +424,7 @@ func (h *Handler) HandleReceiverConfirm(ctx context.Context, callback *domain.Ca
 	}
 }
 
-// 🚀 ИСПРАВЛЕНО: Убран ошибочный вызов GetByToken. Теперь используем lotteryID напрямую.
+// 🚀 ИСПРАВЛЕНО: Правильная передача lotteryID в MarkFulfillmentPending
 func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.CallbackQuery, spinIDStr string) *domain.SendMessageRequest {
 	if callback.Message == nil {
 		return &domain.SendMessageRequest{Text: "❌ Ошибка: сообщение не найдено."}
@@ -457,8 +457,8 @@ func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.
 		}
 	}
 
-	// Создаем запрос на исполнение (статус Pending)
-	if err := h.spinRepo.MarkFulfillmentPending(ctx, spinID); err != nil {
+	// 🚀 ИСПРАВЛЕНО: Передаем lotteryID в запрос
+	if err := h.spinRepo.MarkFulfillmentPending(ctx, spinID, lotteryID); err != nil {
 		h.log.Error("failed to mark fulfillment pending", "error", err)
 		return &domain.SendMessageRequest{
 			ChatID: callback.Message.ChatID,
@@ -466,7 +466,7 @@ func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.
 		}
 	}
 
-	// 🚀 Уведомляем создателя, используя lotteryID напрямую (без поиска по токену!)
+	// Уведомляем создателя
 	if h.notifService != nil {
 		if err := h.notifService.NotifyCreatorAboutReceiverConfirmation(ctx, lotteryID, prize.PrizeName, prize.SpinNumber); err != nil {
 			h.log.Error("failed to notify creator", "error", err)
