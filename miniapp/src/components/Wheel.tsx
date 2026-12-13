@@ -193,7 +193,7 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
                     (это максимально близко к центру, но с небольшим отступом, чтобы текст не налез на самую точку).
                   4. rotate(90) — поворачиваем сам текст так, чтобы он читался от центра к краю.
                 */}
-                <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.1}) rotate(270)`}>
+                <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.2}) rotate(270)`}>
                   <text
                     textAnchor="start" // <-- КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: текст начинается в точке трансформации и растет "вперед" (к краю)
                     dominantBaseline="middle"
