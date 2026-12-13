@@ -8,10 +8,8 @@ interface WheelProps {
 
 const COLORS = ['#FF6B6B', '#4ECDC4', '#FFE66D', '#95E1D3', '#F38181', '#AA96DA', '#A8E6CF', '#FFD3B6', '#FFAAA5', '#FF8B94', '#B5EAD7', '#C7CEEA'];
 
-// 🚀 УБРАНО: shuffleArray больше не нужен, бэкенд уже перемешивает сектора
-
 export function Wheel({ lotteryId, lotteryName }: WheelProps) {
-  const [sectors, setSectors] = useState<Sector[]>([]); // 🚀 ИЗМЕНЕНО: sectors вместо shuffledSectors
+  const [sectors, setSectors] = useState<Sector[]>([]);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [result, setResult] = useState<SpinResponse | null>(null);
@@ -21,7 +19,7 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
   useEffect(() => {
     fetchSectors(lotteryId)
       .then((data) => {
-        setSectors(data); // 🚀 ИЗМЕНЕНО: просто сохраняем данные без перемешивания
+        setSectors(data); // Бэкенд уже перемешал сектора, просто сохраняем
       })
       .catch(() => setError('Не удалось загрузить сектора'));
   }, [lotteryId]);
@@ -51,41 +49,31 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
 
   const handleSpin = async () => {
     if (spinning) return;
+    
     setError(null);
     setResult(null);
     setSpinning(true);
 
-    // 🚀 ШАГ 1: Сразу начинаем крутить колесо (10 оборотов за 4 секунды)
-    const initialRotation = rotation + 3600;
-    setRotation(initialRotation);
-
     try {
-      // 🚀 ШАГ 2: Параллельно отправляем запрос на бэкенд
+      // 1. Сначала получаем результат от бэкенда
       const spinResp: SpinResponse = await doSpin(lotteryId);
-      console.log('🎯 Получен ответ от бэкенда:', spinResp);
-
-      // 🚀 ШАГ 3: Вычисляем точный угол для остановки на нужном секторе
-      const targetSector = sectors.find(s => s.id === spinResp.sector_id);
-      if (!targetSector) {
-        throw new Error('Target sector not found');
-      }
-
-      const sectorCenterAngle = (targetSector.position - 1) * sectorAngle + sectorAngle / 2;
-      const targetStopAngle = 360 - sectorCenterAngle;
-
-      // Убедимся, что finalRotation больше текущего initialRotation
-      let finalRotation = targetStopAngle;
-      while (finalRotation < initialRotation) {
+      
+      // 2. Вычисляем конечный угол. 
+      // spinResp.target_angle уже содержит джиттер и точное место остановки.
+      // Нам нужно просто добавить к нему полные обороты (360), чтобы он стал больше текущего rotation.
+      let finalRotation = spinResp.target_angle;
+      while (finalRotation <= rotation) {
         finalRotation += 360;
       }
 
-      // 🚀 ШАГ 4: Устанавливаем финальный угол (колесо плавно остановится)
+      // 3. Запускаем CSS-анимацию (transition сделает плавный поворот за 4 секунды)
       setRotation(finalRotation);
 
-      // 🚀 ШАГ 5: Ждем завершения анимации и подтверждаем результат
+      // 4. Ждем окончания анимации (4000мс + 100мс запас)
       setTimeout(async () => {
         try {
-          // Используем sector_id из ответа бэкенда (гарантия 100% совпадения!)
+          // 5. Подтверждаем спин, отправляя бэкенду тот же sector_id, который он нам дал.
+          // Это гарантирует 100% отсутствие ошибки mismatch.
           await confirmSpin(spinResp.spin_id, spinResp.sector_id);
           setResult(spinResp);
           setSpinsLeft(spinResp.spins_left);
@@ -95,6 +83,7 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
         }
         setSpinning(false);
       }, 4100);
+
     } catch (e: any) {
       setError(e.response?.data || 'Ошибка вращения');
       setSpinning(false);
@@ -124,34 +113,28 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
           height={size}
           style={{
             transform: `rotate(${rotation}deg)`,
-            transition: 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)',
+            // CSS-анимация берет на себя всю плавность. Никаких конфликтов с JS.
+            transition: spinning ? 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99)' : 'none',
           }}
         >
           {sectorPaths.map((item, i) => {
-            // 🎯 ЛОГИКА ЗАЧЕРКИВАНИЯ (ВОТ ЗДЕСЬ ПРОБЛЕМА):
-            // Если зачеркнуто ВСЁ, значит item.sector.won_at НЕ РАВЕН null
-            
-            // 👇 ДОБАВИМ ЛОГ, ЧТОБЫ УВИДЕТЬ, ЧТО ИМЕННО ПРИХОДИТ С БЕКЕНДА
-            console.log(`Сектор: "${item.sector.prize_name}", won_at:`, item.sector.won_at, `| тип:`, typeof item.sector.won_at);
-
-            // 🛠 ИСПРАВЛЕНИЕ: Используем !! для надежной проверки.
-            // Это превратит null, undefined и "" (пустую строку) в false.
-            // А реальную дату (например, "2026-12-12T10:00:00Z") в true.
+            // !! преобразует null, undefined и "" в false, а реальную дату в true.
+            // Это самая надежная проверка в JavaScript.
             const isWon = !!item.sector.won_at; 
             
             return (
               <g key={i}>
                 <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
-                <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.5}) rotate(-90)`}>
+                <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.55}) rotate(-90)`}>
                   <text
                     textAnchor="middle"
                     dominantBaseline="middle"
                     fontSize={item.fontSize}
                     fontWeight="bold"
-                    fill={isWon ? '#888' : '#333'} // <-- 1. Меняем цвет на серый
+                    fill={isWon ? '#888' : '#333'}
                     style={{
                       textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
-                      textDecoration: isWon ? 'line-through' : 'none' // <-- 2. Включаем зачеркивание
+                      textDecoration: isWon ? 'line-through' : 'none'
                     }}
                   >
                     {item.sector.prize_name.length > 16

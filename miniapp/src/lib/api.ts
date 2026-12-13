@@ -10,7 +10,8 @@ export interface Sector {
 
 export interface SpinResponse {
   spin_id: number;
-  sector_id: number; // <-- ДОБАВЛЕНО: ID сектора, на котором нужно остановиться
+  sector_id: number; 
+  target_angle: number;
   prize_name: string;
   is_free_spin: boolean;
   already_won: boolean;
