@@ -1,0 +1,1 @@
+ALTER TABLE fulfillment_requests ALTER COLUMN auto_confirm_at SET NOT NULL;

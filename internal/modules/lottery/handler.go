@@ -457,7 +457,7 @@ func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.
 		}
 	}
 
-	// 🚀 ИСПРАВЛЕНО: Передаем lotteryID в запрос
+	// 🚀 Передаем оба параметра: spinID и lotteryID
 	if err := h.spinRepo.MarkFulfillmentPending(ctx, spinID, lotteryID); err != nil {
 		h.log.Error("failed to mark fulfillment pending", "error", err)
 		return &domain.SendMessageRequest{
