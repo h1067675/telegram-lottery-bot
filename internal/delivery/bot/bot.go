@@ -34,31 +34,23 @@ func New(adapter domain.TelegramBot, telegoBot *telego.Bot, userHandler *user.Ha
 }
 
 func (b *Bot) Start(ctx context.Context) {
-	// Используем встроенный помощник telego для long polling
-	// Передаем контекст и параметры (таймаут 60 секунд)
 	params := &telego.GetUpdatesParams{
 		Timeout: 60,
 	}
-
 	updates, err := b.telegoBot.UpdatesViaLongPolling(ctx, params)
 	if err != nil {
 		b.log.Error("failed to start long polling", "error", err)
 		return
 	}
-
 	for {
 		select {
 		case <-ctx.Done():
 			b.log.Info("stopping telegram bot")
-			// В telego отмена контекста автоматически останавливает long polling
 			return
-
 		case update, ok := <-updates:
 			if !ok {
-				// Канал закрыт
 				return
 			}
-
 			if update.Message != nil {
 				b.handleMessage(ctx, update.Message)
 			} else if update.CallbackQuery != nil {
@@ -76,7 +68,6 @@ func (b *Bot) handleMessage(ctx context.Context, tgMsg *telego.Message) {
 		IsCommand: strings.HasPrefix(tgMsg.Text, "/"),
 	}
 
-	// В telego User - это значение, проверяем по ID
 	if tgMsg.From.ID != 0 {
 		domainMsg.From = &domain.User{
 			ID:        tgMsg.From.ID,
@@ -86,7 +77,6 @@ func (b *Bot) handleMessage(ctx context.Context, tgMsg *telego.Message) {
 	}
 
 	var response *domain.SendMessageRequest
-
 	switch domainMsg.Text {
 	case "/start":
 		response = b.userHandler.HandleStart(ctx, domainMsg)
@@ -119,13 +109,10 @@ func (b *Bot) handleCallback(ctx context.Context, tgCallback *telego.CallbackQue
 		ID:   tgCallback.ID,
 		Data: tgCallback.Data,
 	}
-
 	if tgCallback.From.ID != 0 {
 		domainCallback.From = &domain.User{ID: tgCallback.From.ID}
 	}
 
-	// В telego CallbackQuery.Message имеет тип MaybeInaccessibleMessage (интерфейс)
-	// Делаем type assertion к *telego.Message
 	if tgCallback.Message != nil {
 		if msg, ok := tgCallback.Message.(*telego.Message); ok {
 			domainCallback.Message = &domain.Message{
@@ -136,7 +123,6 @@ func (b *Bot) handleCallback(ctx context.Context, tgCallback *telego.CallbackQue
 	}
 
 	var response *domain.SendMessageRequest
-
 	switch {
 	case domainCallback.Data == "accept_lottery":
 		response = b.userHandler.HandleAcceptLottery(ctx, domainCallback)
@@ -144,6 +130,11 @@ func (b *Bot) handleCallback(ctx context.Context, tgCallback *telego.CallbackQue
 	case strings.HasPrefix(domainCallback.Data, "gifted_lottery:"):
 		lotteryID := strings.TrimPrefix(domainCallback.Data, "gifted_lottery:")
 		response = b.lotteryHandler.HandleGiftedLotteryDetails(ctx, domainCallback, lotteryID)
+
+	// <-- ДОБАВЛЕНО: обработка нажатия на "Мои подарки"
+	case strings.HasPrefix(domainCallback.Data, "my_prizes:"):
+		lotteryID := strings.TrimPrefix(domainCallback.Data, "my_prizes:")
+		response = b.lotteryHandler.HandleMyPrizes(ctx, domainCallback, lotteryID)
 
 	case strings.HasPrefix(domainCallback.Data, "fulfill_request:"):
 		if spinID, ok := fulfillment.ParseRequestCallback(domainCallback.Data); ok {
@@ -167,7 +158,6 @@ func (b *Bot) handleCallback(ctx context.Context, tgCallback *telego.CallbackQue
 			b.log.Error("failed to send callback message", "error", err)
 		}
 	}
-
 	err := b.telegramBot.AnswerCallbackQuery(ctx, &domain.AnswerCallbackRequest{
 		CallbackID: domainCallback.ID,
 		Text:       "OK",

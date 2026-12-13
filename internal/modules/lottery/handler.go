@@ -20,7 +20,7 @@ type Handler struct {
 	spinRepo   *spin.Repository
 	log        *slog.Logger
 	botName    string
-	miniAppURL string // <-- ДОБАВИТЬ для чистой передачи URL
+	miniAppURL string
 }
 
 func NewHandler(service *Service, fsm *FSM, spinRepo *spin.Repository, botName string, miniAppURL string, log *slog.Logger) *Handler {
@@ -39,7 +39,7 @@ func (h *Handler) HandleCreateStart(ctx context.Context, msg *domain.Message) *d
 	h.fsm.Set(ctx, msg.From.ID, &data)
 	return &domain.SendMessageRequest{
 		ChatID: msg.ChatID,
-		Text:   "🎡 Создание лотереи\n\nСначала введите название для вашей лотереи (например, 'День рождения' или 'Новогодняя'): ",
+		Text:   "🎡 Создание лотереи\n\nСначала введите название для вашей лотереи (например, 'День рождения' или 'Новогодняя'):",
 	}
 }
 
@@ -53,7 +53,7 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 	}
 
 	switch data.State {
-	case StateCreateAwaitName: // <-- ДОБАВЛЕНО: новый шаг
+	case StateCreateAwaitName:
 		name := strings.TrimSpace(msg.Text)
 		if len(name) == 0 || len(name) > 100 {
 			return &domain.SendMessageRequest{
@@ -116,7 +116,6 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 				Text:   "❌ Количество попыток должно быть числом больше 0. Попробуйте еще раз:",
 			}
 		}
-		// <-- ИЗМЕНЕНО: передаем имя в Create
 		lottery, err := h.service.Create(ctx, msg.From.ID, data.Name, data.SectorsCount, data.PrizesInput, spins)
 		if err != nil {
 			if err == ErrDailyLimit {
@@ -139,12 +138,15 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 				Text:   "Произошла ошибка при создании лотереи.",
 			}
 		}
+
 		h.fsm.Clear(ctx, msg.From.ID)
+
 		deepLink := fmt.Sprintf("https://t.me/%s?start=lot_%s", h.botName, lottery.DeepLinkToken)
 		shareURL := fmt.Sprintf("https://t.me/share/url?url=%s&text=%s",
 			deepLink,
 			"🎁 Дарю тебе лотерею! Крути колесо и выигрывай призы!",
 		)
+
 		return &domain.SendMessageRequest{
 			ChatID:    msg.ChatID,
 			Text:      fmt.Sprintf("🎉 Лотерея <b>%s</b> успешно создана!\n\nСекторов: %d\nПопыток: %d\n\nОтправьте эту ссылку получателю:", lottery.Name, lottery.SectorsCount, lottery.TotalSpins),
@@ -165,6 +167,7 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 		Text:   "Непонятная команда. Начните создание заново.",
 	}
 }
+
 func (h *Handler) HandleGiftedLotteries(ctx context.Context, msg *domain.Message) *domain.SendMessageRequest {
 	lotteries, err := h.service.repo.GetCreatedByUser(ctx, msg.From.ID)
 	if err != nil {
@@ -189,7 +192,6 @@ func (h *Handler) HandleGiftedLotteries(ctx context.Context, msg *domain.Message
 		case domain.StatusCompleted:
 			statusEmoji = "✅"
 		}
-		// <-- ИЗМЕНЕНО: добавлено имя лотереи
 		text := fmt.Sprintf("%s %s (%d/%d попыток)", statusEmoji, l.Name, l.TotalSpins-l.SpinsLeft, l.TotalSpins)
 		rows = append(rows, []domain.InlineKeyboardButton{
 			domain.NewInlineKeyboardButtonCallback(text, fmt.Sprintf("gifted_lottery:%s", l.ID.String())),
@@ -208,7 +210,6 @@ func (h *Handler) HandleGiftedLotteryDetails(ctx context.Context, callback *doma
 	if callback.Message == nil {
 		return &domain.SendMessageRequest{Text: "❌ Ошибка: сообщение не найдено."}
 	}
-
 	lotteryID, err := uuid.Parse(lotteryIDStr)
 	if err != nil {
 		return &domain.SendMessageRequest{
@@ -216,7 +217,6 @@ func (h *Handler) HandleGiftedLotteryDetails(ctx context.Context, callback *doma
 			Text:   "❌ Некорректный ID лотереи.",
 		}
 	}
-
 	prizes, err := h.spinRepo.GetWonPrizes(ctx, lotteryID)
 	if err != nil {
 		h.log.Error("failed to get won prizes", "error", err)
@@ -225,7 +225,6 @@ func (h *Handler) HandleGiftedLotteryDetails(ctx context.Context, callback *doma
 			Text:   "❌ Ошибка при загрузке подарков.",
 		}
 	}
-
 	if len(prizes) == 0 {
 		return &domain.SendMessageRequest{
 			ChatID: callback.Message.ChatID,
@@ -234,8 +233,7 @@ func (h *Handler) HandleGiftedLotteryDetails(ctx context.Context, callback *doma
 	}
 
 	var text strings.Builder
-	text.WriteString("🎁 **Выигранные подарки:**\n\n")
-
+	text.WriteString("🎁 <b>Выигранные подарки:</b>\n\n")
 	var rows [][]domain.InlineKeyboardButton
 	for _, p := range prizes {
 		statusIcon := "⏳"
@@ -250,7 +248,6 @@ func (h *Handler) HandleGiftedLotteryDetails(ctx context.Context, callback *doma
 			}
 		}
 		text.WriteString(fmt.Sprintf("%s %s (спин #%d)\n", statusIcon, p.PrizeName, p.SpinNumber))
-
 		if p.FulfillmentStatus == nil || *p.FulfillmentStatus == domain.FulfillmentDeclined {
 			rows = append(rows, []domain.InlineKeyboardButton{
 				domain.NewInlineKeyboardButtonCallback(fmt.Sprintf("🎯 Исполнить: %s", p.PrizeName), fmt.Sprintf("fulfill_request:%d", p.SpinResultID)),
@@ -261,7 +258,7 @@ func (h *Handler) HandleGiftedLotteryDetails(ctx context.Context, callback *doma
 	req := &domain.SendMessageRequest{
 		ChatID:    callback.Message.ChatID,
 		Text:      text.String(),
-		ParseMode: "Markdown",
+		ParseMode: "HTML",
 	}
 	if len(rows) > 0 {
 		req.ReplyMarkup = domain.NewInlineKeyboardMarkup(rows...)
@@ -297,22 +294,94 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 		case domain.StatusCompleted:
 			statusEmoji = "✅"
 		}
-		// <-- ИЗМЕНЕНО: добавлено имя лотереи
 		text.WriteString(fmt.Sprintf("%s <b>%s</b>\n", statusEmoji, l.Name))
 		text.WriteString(fmt.Sprintf("   Попыток осталось: %d/%d\n", l.SpinsLeft, l.TotalSpins))
 		text.WriteString(fmt.Sprintf("   Статус: %s\n\n", l.Status))
 
+		// Формируем ряд кнопок для каждой лотереи
+		var row []domain.InlineKeyboardButton
+
+		// Кнопка "Крутить", если лотерея активна и есть попытки
 		if l.Status == domain.StatusActive && l.SpinsLeft > 0 {
-			// <-- ИЗМЕНЕНО: добавлено имя в URL для отображения на фронтенде
 			miniAppURL := fmt.Sprintf("%s?lottery_id=%s&lottery_name=%s", h.miniAppURL, l.ID.String(), url.QueryEscape(l.Name))
+			row = append(row, domain.NewInlineKeyboardButtonWebApp(fmt.Sprintf("🎡 Крутить %s", l.Name), miniAppURL))
+		}
+
+		// <-- ДОБАВЛЕНО: кнопка "Мои подарки" для каждой лотереи
+		row = append(row, domain.NewInlineKeyboardButtonCallback("🎁 Мои подарки", fmt.Sprintf("my_prizes:%s", l.ID.String())))
+
+		rows = append(rows, row)
+	}
+
+	req := &domain.SendMessageRequest{
+		ChatID:    msg.ChatID,
+		Text:      text.String(),
+		ParseMode: "HTML",
+	}
+	if len(rows) > 0 {
+		req.ReplyMarkup = domain.NewInlineKeyboardMarkup(rows...)
+	}
+	return req
+}
+
+// HandleMyPrizes показывает выигранные подарки в конкретной лотерее получателя
+func (h *Handler) HandleMyPrizes(ctx context.Context, callback *domain.CallbackQuery, lotteryIDStr string) *domain.SendMessageRequest {
+	if callback.Message == nil {
+		return &domain.SendMessageRequest{Text: "❌ Ошибка: сообщение не найдено."}
+	}
+
+	lotteryID, err := uuid.Parse(lotteryIDStr)
+	if err != nil {
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Некорректный ID лотереи.",
+		}
+	}
+
+	prizes, err := h.spinRepo.GetWonPrizes(ctx, lotteryID)
+	if err != nil {
+		h.log.Error("failed to get won prizes", "error", err)
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка при загрузке подарков.",
+		}
+	}
+
+	if len(prizes) == 0 {
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "📭 В этой лотерее пока не выиграно ни одного реального подарка.",
+		}
+	}
+
+	var text strings.Builder
+	text.WriteString("🎁 <b>Ваши выигранные подарки:</b>\n\n")
+	var rows [][]domain.InlineKeyboardButton
+
+	for _, p := range prizes {
+		statusIcon := "⏳"
+		if p.FulfillmentStatus != nil {
+			switch *p.FulfillmentStatus {
+			case domain.FulfillmentPending:
+				statusIcon = "📨"
+			case domain.FulfillmentConfirmed, domain.FulfillmentAutoConfirmed:
+				statusIcon = "✅"
+			case domain.FulfillmentDeclined:
+				statusIcon = "❌"
+			}
+		}
+		text.WriteString(fmt.Sprintf("%s %s (спин #%d)\n", statusIcon, p.PrizeName, p.SpinNumber))
+
+		// Кнопка "Исполнить" доступна, если запроса ещё не было или он был отклонён
+		if p.FulfillmentStatus == nil || *p.FulfillmentStatus == domain.FulfillmentDeclined {
 			rows = append(rows, []domain.InlineKeyboardButton{
-				domain.NewInlineKeyboardButtonWebApp(fmt.Sprintf("🎡 Крутить %s", l.Name), miniAppURL),
+				domain.NewInlineKeyboardButtonCallback(fmt.Sprintf("🎯 Исполнить: %s", p.PrizeName), fmt.Sprintf("fulfill_request:%d", p.SpinResultID)),
 			})
 		}
 	}
 
 	req := &domain.SendMessageRequest{
-		ChatID:    msg.ChatID,
+		ChatID:    callback.Message.ChatID,
 		Text:      text.String(),
 		ParseMode: "HTML",
 	}
