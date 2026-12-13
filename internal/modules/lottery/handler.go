@@ -19,7 +19,7 @@ type Handler struct {
 	service      *Service
 	fsm          *FSM
 	spinRepo     *spin.Repository
-	notifService *notification.Service
+	notifService *notification.Service // <-- ДОБАВЛЕНО
 	log          *slog.Logger
 	botName      string
 	miniAppURL   string
@@ -389,7 +389,6 @@ func (h *Handler) HandleMyPrizes(ctx context.Context, callback *domain.CallbackQ
 	return req
 }
 
-// HandleReceiverConfirm показывает подтверждение получателю перед отметкой исполнения
 func (h *Handler) HandleReceiverConfirm(ctx context.Context, callback *domain.CallbackQuery, spinIDStr string) *domain.SendMessageRequest {
 	if callback.Message == nil {
 		return &domain.SendMessageRequest{Text: "❌ Ошибка: сообщение не найдено."}
@@ -425,7 +424,7 @@ func (h *Handler) HandleReceiverConfirm(ctx context.Context, callback *domain.Ca
 	}
 }
 
-// HandleReceiverConfirmed обрабатывает подтверждение от получателя и уведомляет создателя
+// 🚀 ИСПРАВЛЕНО: Убран ошибочный вызов GetByToken. Теперь используем lotteryID напрямую.
 func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.CallbackQuery, spinIDStr string) *domain.SendMessageRequest {
 	if callback.Message == nil {
 		return &domain.SendMessageRequest{Text: "❌ Ошибка: сообщение не найдено."}
@@ -439,7 +438,6 @@ func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.
 		}
 	}
 
-	// Получаем информацию о спине
 	prize, err := h.spinRepo.GetSpinByID(ctx, spinID)
 	if err != nil {
 		h.log.Error("failed to get spin by id", "error", err)
@@ -449,19 +447,10 @@ func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.
 		}
 	}
 
-	// Получаем лотерею для доступа к создателю
+	// Получаем lottery_id напрямую из спина
 	lotteryID, err := h.spinRepo.GetLotteryIDBySpinID(ctx, spinID)
 	if err != nil {
 		h.log.Error("failed to get lottery id", "error", err)
-		return &domain.SendMessageRequest{
-			ChatID: callback.Message.ChatID,
-			Text:   "❌ Ошибка при загрузке лотереи.",
-		}
-	}
-
-	lottery, err := h.service.repo.GetByToken(ctx, lotteryID.String())
-	if err != nil {
-		h.log.Error("failed to get lottery", "error", err)
 		return &domain.SendMessageRequest{
 			ChatID: callback.Message.ChatID,
 			Text:   "❌ Ошибка при загрузке лотереи.",
@@ -477,16 +466,23 @@ func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.
 		}
 	}
 
-	// Получаем notification service через spinRepo (нужно добавить его в Handler)
-	// Пока что просто возвращаем успех — уведомление отправится отдельным вызовом ниже
-	if err := h.notifService.NotifyCreatorAboutReceiverConfirmation(ctx, lotteryID, prize.PrizeName, prize.SpinNumber); err != nil {
-		h.log.Error("failed to notify creator", "error", err)
-		// Не прерываем выполнение, так как основная операция уже успешна
+	// 🚀 Уведомляем создателя, используя lotteryID напрямую (без поиска по токену!)
+	if h.notifService != nil {
+		if err := h.notifService.NotifyCreatorAboutReceiverConfirmation(ctx, lotteryID, prize.PrizeName, prize.SpinNumber); err != nil {
+			h.log.Error("failed to notify creator", "error", err)
+		}
 	}
 
 	return &domain.SendMessageRequest{
 		ChatID:    callback.Message.ChatID,
-		Text:      fmt.Sprintf("✅ Подарок <b>%s</b> отмечен как исполненный!\n\nСоздатель лотереи <b>%s</b> получил уведомление.", prize.PrizeName, lottery.Name),
+		Text:      fmt.Sprintf("✅ Подарок <b>%s</b> отмечен как исполненный!\n\nСоздатель лотереи получил уведомление.", prize.PrizeName),
 		ParseMode: "HTML",
+	}
+}
+
+func (h *Handler) HandleReceiverCancel(ctx context.Context, callback *domain.CallbackQuery, spinIDStr string) *domain.SendMessageRequest {
+	return &domain.SendMessageRequest{
+		ChatID: callback.Message.ChatID,
+		Text:   "❌ Отменено.",
 	}
 }
