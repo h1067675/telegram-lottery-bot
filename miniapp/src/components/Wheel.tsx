@@ -179,13 +179,35 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
         <svg width={size} height={size} style={{ transform: `rotate(${rotation}deg)` }}>
           {sectorPaths.map((item, i) => {
             const isWon = !!item.sector.won_at; 
+            
             return (
               <g key={i}>
                 <path d={item.path} fill={COLORS[i % COLORS.length]} stroke="#fff" strokeWidth="2" />
-                {/* 👇 ИСПРАВЛЕНО: корректный JSX-комментарий и сдвиг текста к краю (0.75) */}
-                <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.75}) rotate(-90)`}>
-                  <text textAnchor="middle" dominantBaseline="middle" fontSize={item.fontSize} fontWeight="bold" fill={isWon ? '#888' : '#333'} style={{ textShadow: '0px 1px 2px rgba(255,255,255,0.8)', textDecoration: isWon ? 'line-through' : 'none' }}>
-                    {item.sector.prize_name.length > 16 ? item.sector.prize_name.slice(0, 15) + '…' : item.sector.prize_name}
+                
+                {/* 
+                  ЛОГИКА ПОЗИЦИОНИРОВАНИЯ:
+                  1. translate(${radius}, ${radius}) — переносим начало координат в центр колеса.
+                  2. rotate(${item.textAngle}) — поворачиваем ось вдоль середины сектора.
+                  3. translate(0, -${radius * 0.2}) — сдвигаем точку начала текста от центра к краю всего на 20% 
+                    (это максимально близко к центру, но с небольшим отступом, чтобы текст не налез на самую точку).
+                  4. rotate(90) — поворачиваем сам текст так, чтобы он читался от центра к краю.
+                */}
+                <g transform={`translate(${radius}, ${radius}) rotate(${item.textAngle}) translate(0, -${radius * 0.2}) rotate(90)`}>
+                  <text
+                    textAnchor="start" // <-- КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: текст начинается в точке трансформации и растет "вперед" (к краю)
+                    dominantBaseline="middle"
+                    fontSize={item.fontSize}
+                    fontWeight="bold"
+                    fill={isWon ? '#888' : '#333'}
+                    style={{
+                      textShadow: '0px 1px 2px rgba(255,255,255,0.8)',
+                      textDecoration: isWon ? 'line-through' : 'none'
+                    }}
+                  >
+                    {/* Увеличили лимит обрезки до 18 символов, так как текст теперь использует всё пространство от центра до края */}
+                    {item.sector.prize_name.length > 18
+                      ? item.sector.prize_name.slice(0, 17) + '…'
+                      : item.sector.prize_name}
                   </text>
                 </g>
               </g>
