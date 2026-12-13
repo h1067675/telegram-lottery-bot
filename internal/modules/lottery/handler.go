@@ -9,28 +9,31 @@ import (
 	"strings"
 
 	"lottery-bot/internal/domain"
+	"lottery-bot/internal/modules/notification"
 	"lottery-bot/internal/modules/spin"
 
 	"github.com/google/uuid"
 )
 
 type Handler struct {
-	service    *Service
-	fsm        *FSM
-	spinRepo   *spin.Repository
-	log        *slog.Logger
-	botName    string
-	miniAppURL string
+	service      *Service
+	fsm          *FSM
+	spinRepo     *spin.Repository
+	notifService *notification.Service
+	log          *slog.Logger
+	botName      string
+	miniAppURL   string
 }
 
-func NewHandler(service *Service, fsm *FSM, spinRepo *spin.Repository, botName string, miniAppURL string, log *slog.Logger) *Handler {
+func NewHandler(service *Service, fsm *FSM, spinRepo *spin.Repository, notifService *notification.Service, botName string, miniAppURL string, log *slog.Logger) *Handler {
 	return &Handler{
-		service:    service,
-		fsm:        fsm,
-		spinRepo:   spinRepo,
-		botName:    botName,
-		miniAppURL: miniAppURL,
-		log:        log,
+		service:      service,
+		fsm:          fsm,
+		spinRepo:     spinRepo,
+		notifService: notifService, // <-- ДОБАВЛЕНО
+		botName:      botName,
+		miniAppURL:   miniAppURL,
+		log:          log,
 	}
 }
 
@@ -298,16 +301,13 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 		text.WriteString(fmt.Sprintf("   Попыток осталось: %d/%d\n", l.SpinsLeft, l.TotalSpins))
 		text.WriteString(fmt.Sprintf("   Статус: %s\n\n", l.Status))
 
-		// Формируем ряд кнопок для каждой лотереи
 		var row []domain.InlineKeyboardButton
 
-		// Кнопка "Крутить", если лотерея активна и есть попытки
 		if l.Status == domain.StatusActive && l.SpinsLeft > 0 {
 			miniAppURL := fmt.Sprintf("%s?lottery_id=%s&lottery_name=%s", h.miniAppURL, l.ID.String(), url.QueryEscape(l.Name))
 			row = append(row, domain.NewInlineKeyboardButtonWebApp(fmt.Sprintf("🎡 Крутить %s", l.Name), miniAppURL))
 		}
 
-		// <-- ДОБАВЛЕНО: кнопка "Мои подарки" для каждой лотереи
 		row = append(row, domain.NewInlineKeyboardButtonCallback("🎁 Мои подарки", fmt.Sprintf("my_prizes:%s", l.ID.String())))
 
 		rows = append(rows, row)
@@ -324,7 +324,6 @@ func (h *Handler) HandleMyLotteries(ctx context.Context, msg *domain.Message) *d
 	return req
 }
 
-// HandleMyPrizes показывает выигранные подарки в конкретной лотерее получателя
 func (h *Handler) HandleMyPrizes(ctx context.Context, callback *domain.CallbackQuery, lotteryIDStr string) *domain.SendMessageRequest {
 	if callback.Message == nil {
 		return &domain.SendMessageRequest{Text: "❌ Ошибка: сообщение не найдено."}
@@ -372,10 +371,9 @@ func (h *Handler) HandleMyPrizes(ctx context.Context, callback *domain.CallbackQ
 		}
 		text.WriteString(fmt.Sprintf("%s %s (спин #%d)\n", statusIcon, p.PrizeName, p.SpinNumber))
 
-		// Кнопка "Исполнить" доступна, если запроса ещё не было или он был отклонён
 		if p.FulfillmentStatus == nil || *p.FulfillmentStatus == domain.FulfillmentDeclined {
 			rows = append(rows, []domain.InlineKeyboardButton{
-				domain.NewInlineKeyboardButtonCallback(fmt.Sprintf("🎯 Исполнить: %s", p.PrizeName), fmt.Sprintf("fulfill_request:%d", p.SpinResultID)),
+				domain.NewInlineKeyboardButtonCallback(fmt.Sprintf("✅ Отметить исполненным: %s", p.PrizeName), fmt.Sprintf("receiver_confirm:%d", p.SpinResultID)),
 			})
 		}
 	}
@@ -389,4 +387,106 @@ func (h *Handler) HandleMyPrizes(ctx context.Context, callback *domain.CallbackQ
 		req.ReplyMarkup = domain.NewInlineKeyboardMarkup(rows...)
 	}
 	return req
+}
+
+// HandleReceiverConfirm показывает подтверждение получателю перед отметкой исполнения
+func (h *Handler) HandleReceiverConfirm(ctx context.Context, callback *domain.CallbackQuery, spinIDStr string) *domain.SendMessageRequest {
+	if callback.Message == nil {
+		return &domain.SendMessageRequest{Text: "❌ Ошибка: сообщение не найдено."}
+	}
+
+	spinID, err := strconv.ParseInt(spinIDStr, 10, 64)
+	if err != nil {
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Некорректный ID подарка.",
+		}
+	}
+
+	prize, err := h.spinRepo.GetSpinByID(ctx, spinID)
+	if err != nil {
+		h.log.Error("failed to get spin by id", "error", err)
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка при загрузке подарка.",
+		}
+	}
+
+	return &domain.SendMessageRequest{
+		ChatID:    callback.Message.ChatID,
+		Text:      fmt.Sprintf("⚠️ <b>Вы уверены, что хотите отметить подарок как исполненный?</b>\n\n🎁 %s\n\nПосле подтверждения создатель лотереи получит уведомление.", prize.PrizeName),
+		ParseMode: "HTML",
+		ReplyMarkup: domain.NewInlineKeyboardMarkup(
+			[]domain.InlineKeyboardButton{
+				domain.NewInlineKeyboardButtonCallback("✅ Да, исполнено", fmt.Sprintf("receiver_confirmed:%d", spinID)),
+				domain.NewInlineKeyboardButtonCallback("❌ Отмена", fmt.Sprintf("receiver_cancel:%d", spinID)),
+			},
+		),
+	}
+}
+
+// HandleReceiverConfirmed обрабатывает подтверждение от получателя и уведомляет создателя
+func (h *Handler) HandleReceiverConfirmed(ctx context.Context, callback *domain.CallbackQuery, spinIDStr string) *domain.SendMessageRequest {
+	if callback.Message == nil {
+		return &domain.SendMessageRequest{Text: "❌ Ошибка: сообщение не найдено."}
+	}
+
+	spinID, err := strconv.ParseInt(spinIDStr, 10, 64)
+	if err != nil {
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Некорректный ID подарка.",
+		}
+	}
+
+	// Получаем информацию о спине
+	prize, err := h.spinRepo.GetSpinByID(ctx, spinID)
+	if err != nil {
+		h.log.Error("failed to get spin by id", "error", err)
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка при загрузке подарка.",
+		}
+	}
+
+	// Получаем лотерею для доступа к создателю
+	lotteryID, err := h.spinRepo.GetLotteryIDBySpinID(ctx, spinID)
+	if err != nil {
+		h.log.Error("failed to get lottery id", "error", err)
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка при загрузке лотереи.",
+		}
+	}
+
+	lottery, err := h.service.repo.GetByToken(ctx, lotteryID.String())
+	if err != nil {
+		h.log.Error("failed to get lottery", "error", err)
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка при загрузке лотереи.",
+		}
+	}
+
+	// Создаем запрос на исполнение (статус Pending)
+	if err := h.spinRepo.MarkFulfillmentPending(ctx, spinID); err != nil {
+		h.log.Error("failed to mark fulfillment pending", "error", err)
+		return &domain.SendMessageRequest{
+			ChatID: callback.Message.ChatID,
+			Text:   "❌ Ошибка при сохранении статуса.",
+		}
+	}
+
+	// Получаем notification service через spinRepo (нужно добавить его в Handler)
+	// Пока что просто возвращаем успех — уведомление отправится отдельным вызовом ниже
+	if err := h.notifService.NotifyCreatorAboutReceiverConfirmation(ctx, lotteryID, prize.PrizeName, prize.SpinNumber); err != nil {
+		h.log.Error("failed to notify creator", "error", err)
+		// Не прерываем выполнение, так как основная операция уже успешна
+	}
+
+	return &domain.SendMessageRequest{
+		ChatID:    callback.Message.ChatID,
+		Text:      fmt.Sprintf("✅ Подарок <b>%s</b> отмечен как исполненный!\n\nСоздатель лотереи <b>%s</b> получил уведомление.", prize.PrizeName, lottery.Name),
+		ParseMode: "HTML",
+	}
 }

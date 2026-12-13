@@ -91,7 +91,7 @@ func main() {
 
 	// --- Модуль Lottery Handler ---
 	// Передаем spinRepo и miniAppURL для чистой архитектуры
-	lotteryHandler := lottery.NewHandler(lotteryService, lotteryFSM, spinRepo, cfg.Telegram.Username, cfg.MiniApp.URL, log)
+	lotteryHandler := lottery.NewHandler(lotteryService, lotteryFSM, spinRepo, notifService, cfg.Telegram.Username, cfg.MiniApp.URL, log)
 
 	// --- Telegram Bot ---
 	// Передаем адаптер и telego.Bot для цикла обновлений

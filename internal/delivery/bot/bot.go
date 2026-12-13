@@ -127,14 +127,27 @@ func (b *Bot) handleCallback(ctx context.Context, tgCallback *telego.CallbackQue
 	case domainCallback.Data == "accept_lottery":
 		response = b.userHandler.HandleAcceptLottery(ctx, domainCallback)
 
-	case strings.HasPrefix(domainCallback.Data, "gifted_lottery:"):
-		lotteryID := strings.TrimPrefix(domainCallback.Data, "gifted_lottery:")
-		response = b.lotteryHandler.HandleGiftedLotteryDetails(ctx, domainCallback, lotteryID)
-
-	// <-- ДОБАВЛЕНО: обработка нажатия на "Мои подарки"
 	case strings.HasPrefix(domainCallback.Data, "my_prizes:"):
 		lotteryID := strings.TrimPrefix(domainCallback.Data, "my_prizes:")
 		response = b.lotteryHandler.HandleMyPrizes(ctx, domainCallback, lotteryID)
+
+	case strings.HasPrefix(domainCallback.Data, "receiver_confirm:"):
+		spinID := strings.TrimPrefix(domainCallback.Data, "receiver_confirm:")
+		response = b.lotteryHandler.HandleReceiverConfirm(ctx, domainCallback, spinID)
+
+	case strings.HasPrefix(domainCallback.Data, "receiver_confirmed:"):
+		spinID := strings.TrimPrefix(domainCallback.Data, "receiver_confirmed:")
+		response = b.lotteryHandler.HandleReceiverConfirmed(ctx, domainCallback, spinID)
+
+	case strings.HasPrefix(domainCallback.Data, "receiver_cancel:"):
+		response = &domain.SendMessageRequest{
+			ChatID: domainCallback.Message.ChatID,
+			Text:   "❌ Отменено.",
+		}
+
+	case strings.HasPrefix(domainCallback.Data, "gifted_lottery:"):
+		lotteryID := strings.TrimPrefix(domainCallback.Data, "gifted_lottery:")
+		response = b.lotteryHandler.HandleGiftedLotteryDetails(ctx, domainCallback, lotteryID)
 
 	case strings.HasPrefix(domainCallback.Data, "fulfill_request:"):
 		if spinID, ok := fulfillment.ParseRequestCallback(domainCallback.Data); ok {
