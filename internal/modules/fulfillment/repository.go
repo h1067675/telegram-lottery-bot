@@ -131,3 +131,12 @@ func (r *Repository) GetPrizeNameBySpinID(ctx context.Context, spinResultID int6
 	err := r.db.QueryRow(ctx, `SELECT prize_name FROM spin_results WHERE id = $1`, spinResultID).Scan(&name)
 	return name, err
 }
+
+// CountActiveFulfillments считает количество активных (pending) fulfillment-запросов для лотереи
+func (r *Repository) CountActiveFulfillments(ctx context.Context, lotteryID uuid.UUID) (int, error) {
+	var count int
+	err := r.db.QueryRow(ctx, `
+		SELECT COUNT(*) FROM fulfillment_requests
+		WHERE lottery_id = $1 AND status = 'pending'`, lotteryID).Scan(&count)
+	return count, err
+}

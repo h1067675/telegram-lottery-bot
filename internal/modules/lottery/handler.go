@@ -119,7 +119,30 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 				Text:   "❌ Количество попыток должно быть числом больше 0. Попробуйте еще раз:",
 			}
 		}
-		lottery, err := h.service.Create(ctx, msg.From.ID, data.Name, data.SectorsCount, data.PrizesInput, spins)
+		data.TotalSpins = spins
+		data.State = StateCreateAwaitMaxWins
+		h.fsm.Set(ctx, msg.From.ID, data)
+		return &domain.SendMessageRequest{
+			ChatID: msg.ChatID,
+			Text:   fmt.Sprintf("✅ Попыток: %d\n\nТеперь укажите максимальное количество активных (не исполненных) подарков одновременно (число > 0 и < %d):\n\nЭто означает, что получатель сможет крутить колесо, пока количество активных подарков меньше этого числа.", spins, spins),
+		}
+
+	case StateCreateAwaitMaxWins:
+		maxWins, err := strconv.Atoi(strings.TrimSpace(msg.Text))
+		if err != nil || maxWins <= 0 {
+			return &domain.SendMessageRequest{
+				ChatID: msg.ChatID,
+				Text:   "❌ Количество должно быть числом больше 0. Попробуйте еще раз:",
+			}
+		}
+		if maxWins >= data.TotalSpins {
+			return &domain.SendMessageRequest{
+				ChatID: msg.ChatID,
+				Text:   fmt.Sprintf("❌ Максимум активных подарков (%d) должен быть меньше количества попыток (%d). Попробуйте еще раз:", maxWins, data.TotalSpins),
+			}
+		}
+		data.MaxWinsPerDay = maxWins
+		lottery, err := h.service.Create(ctx, msg.From.ID, data.Name, data.SectorsCount, data.PrizesInput, data.TotalSpins, data.MaxWinsPerDay)
 		if err != nil {
 			if err == ErrDailyLimit {
 				h.fsm.Clear(ctx, msg.From.ID)
@@ -128,7 +151,7 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 					Text:   "❌ Вы достигли лимита: максимум 3 активные лотереи в день.",
 				}
 			}
-			if strings.Contains(err.Error(), "количество попыток") {
+			if strings.Contains(err.Error(), "количество попыток") || strings.Contains(err.Error(), "максимальное количество активных") {
 				return &domain.SendMessageRequest{
 					ChatID: msg.ChatID,
 					Text:   "❌ " + err.Error() + "\n\nПопробуйте еще раз:",
@@ -152,7 +175,7 @@ func (h *Handler) HandleCreateInput(ctx context.Context, msg *domain.Message) *d
 
 		return &domain.SendMessageRequest{
 			ChatID:    msg.ChatID,
-			Text:      fmt.Sprintf("🎉 Лотерея <b>%s</b> успешно создана!\n\nСекторов: %d\nПопыток: %d\n\nОтправьте эту ссылку получателю:", lottery.Name, lottery.SectorsCount, lottery.TotalSpins),
+			Text:      fmt.Sprintf("🎉 Лотерея <b>%s</b> успешно создана!\n\nСекторов: %d\nПопыток: %d\nМакс. активных подарков: %d\n\nОтправьте эту ссылку получателю:", lottery.Name, lottery.SectorsCount, lottery.TotalSpins, lottery.MaxWinsPerDay),
 			ParseMode: "HTML",
 			ReplyMarkup: domain.NewInlineKeyboardMarkup(
 				[]domain.InlineKeyboardButton{

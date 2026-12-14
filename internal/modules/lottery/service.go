@@ -26,7 +26,7 @@ func generateToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil // 8 символов, URL-safe
 }
 
-func (s *Service) Create(ctx context.Context, creatorID int64, name string, sectorsCount int, prizesInput string, totalSpins int) (*domain.Lottery, error) {
+func (s *Service) Create(ctx context.Context, creatorID int64, name string, sectorsCount int, prizesInput string, totalSpins int, maxWinsPerDay int) (*domain.Lottery, error) {
 	// 1. Проверка лимита
 	count, err := s.repo.CountActiveToday(ctx, creatorID)
 	if err != nil {
@@ -45,12 +45,20 @@ func (s *Service) Create(ctx context.Context, creatorID int64, name string, sect
 		return nil, fmt.Errorf("количество подарков (%d) не может превышать количество секторов (%d)", len(prizes), sectorsCount)
 	}
 
-	// 3. НОВАЯ ВАЛИДАЦИЯ: количество попыток не должно превышать количество реальных подарков
+	// 3. Валидация: количество попыток не должно превышать количество реальных подарков
 	if totalSpins > len(prizes) {
 		return nil, fmt.Errorf("количество попыток (%d) не может превышать количество реальных подарков (%d)", totalSpins, len(prizes))
 	}
 
-	// 4. Создаем все сектора (сначала реальные призы, потом "Крути ещё раз")
+	// 4. Валидация: max_wins_per_day > 0 и < total_spins
+	if maxWinsPerDay <= 0 {
+		return nil, fmt.Errorf("максимальное количество активных подарков должно быть больше 0")
+	}
+	if maxWinsPerDay >= totalSpins {
+		return nil, fmt.Errorf("максимальное количество активных подарков (%d) должно быть меньше количества попыток (%d)", maxWinsPerDay, totalSpins)
+	}
+
+	// 5. Создаем все сектора (сначала реальные призы, потом "Крути ещё раз")
 	var sectors []domain.Sector
 	for i := 0; i < sectorsCount; i++ {
 		s := domain.Sector{}
@@ -87,6 +95,7 @@ func (s *Service) Create(ctx context.Context, creatorID int64, name string, sect
 		SpinsLeft:     totalSpins,
 		Status:        domain.StatusPending,
 		DeepLinkToken: token,
+		MaxWinsPerDay: maxWinsPerDay,
 	}
 	if err := s.repo.Create(ctx, creatorID, l, sectors); err != nil {
 		return nil, err

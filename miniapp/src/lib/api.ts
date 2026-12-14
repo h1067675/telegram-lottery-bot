@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
 
 export interface Sector {
   id: number;
@@ -16,7 +16,15 @@ export interface SpinResponse {
   is_free_spin: boolean;
   already_won: boolean;
   spins_left: number;
-  lottery_completed: boolean;
+  limit_reached?: boolean;
+}
+
+export interface SectorsResponse {
+  sectors: Sector[];
+  spins_left: number;
+  max_wins_per_day: number;
+  active_fulfillments: number;
+  can_spin: boolean;
 }
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -59,7 +67,7 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-export const fetchSectors = async (lotteryId: string) => {
+export const fetchSectors = async (lotteryId: string): Promise<SectorsResponse> => {
   const response = await api.get(`/api/sectors?lottery_id=${lotteryId}&_t=${Date.now()}`);
   return response.data;
 };

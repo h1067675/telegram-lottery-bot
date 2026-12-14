@@ -3,6 +3,7 @@ package spin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -49,6 +50,16 @@ func (h *Handler) Spin(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.DoSpin(r.Context(), lotteryID, telegramID)
 	if err != nil {
+		if errors.Is(err, ErrFulfillmentLimitReached) {
+			h.log.Error("fulfillment limit reached", "lottery_id", lotteryID, "user", telegramID)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"error":         "Лимит активных подарков исчерпан. Крутить можно после исполнения хотя бы одного подарка.",
+				"limit_reached": true,
+			})
+			return
+		}
 		h.log.Error("spin failed", "error", err, "lottery_id", lotteryID, "user", telegramID)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -142,8 +153,39 @@ func (h *Handler) GetSectors(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// Загружаем информацию о лотерее
+	lottery, err := h.service.repo.GetLotteryForSpin(r.Context(), lotteryID, telegramID)
+	if err != nil {
+		http.Error(w, "failed to load lottery", http.StatusInternalServerError)
+		return
+	}
+
+	// Получаем оставшиеся попытки
+	spinsLeft, err := h.service.repo.GetSpinsLeft(r.Context(), lotteryID)
+	if err != nil {
+		http.Error(w, "failed to get spins left", http.StatusInternalServerError)
+		return
+	}
+
+	// Получаем количество активных fulfillment-запросов
+	activeFulfillments := 0
+	if lottery.MaxWinsPerDay > 0 {
+		activeFulfillments, _ = h.service.repo.CountActiveFulfillments(r.Context(), lotteryID)
+	}
+
+	// Определяем, можно ли крутить
+	canSpin := spinsLeft > 0 && (lottery.MaxWinsPerDay == 0 || activeFulfillments < lottery.MaxWinsPerDay)
+
+	response := map[string]interface{}{
+		"sectors":            dtos,
+		"spins_left":         spinsLeft,
+		"max_wins_per_day":   lottery.MaxWinsPerDay,
+		"active_fulfillments": activeFulfillments,
+		"can_spin":           canSpin,
+	}
+
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(dtos)
+	json.NewEncoder(w).Encode(response)
 }
 
 // getSpinsLeft — для получения оставшихся попыток

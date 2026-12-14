@@ -17,13 +17,16 @@ const (
 	StateCreateAwaitCount  CreateState = "await_count"
 	StateCreateAwaitPrizes CreateState = "await_prizes"
 	StateCreateAwaitSpins  CreateState = "await_spins"
+	StateCreateAwaitMaxWins CreateState = "await_max_wins"
 )
 
 type CreateData struct {
-	State        CreateState `json:"state"`
-	Name         string
-	SectorsCount int    `json:"sectors_count"`
-	PrizesInput  string `json:"prizes_input"`
+	State           CreateState `json:"state"`
+	Name            string
+	SectorsCount    int         `json:"sectors_count"`
+	PrizesInput     string      `json:"prizes_input"`
+	TotalSpins      int         `json:"total_spins"`
+	MaxWinsPerDay   int         `json:"max_wins_per_day"`
 }
 
 type FSM struct {

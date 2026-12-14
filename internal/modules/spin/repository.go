@@ -194,3 +194,12 @@ func (r *Repository) MarkFulfillmentPending(ctx context.Context, spinID int64, l
 		spinID, lotteryID)
 	return err
 }
+
+// CountActiveFulfillments считает количество активных (pending) fulfillment-запросов для лотереи
+func (r *Repository) CountActiveFulfillments(ctx context.Context, lotteryID uuid.UUID) (int, error) {
+	var count int
+	err := r.db.QueryRow(ctx, `
+		SELECT COUNT(*) FROM fulfillment_requests
+		WHERE lottery_id = $1 AND status = 'pending'`, lotteryID).Scan(&count)
+	return count, err
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
-import { fetchSectors, doSpin, confirmSpin, type Sector, type SpinResponse } from '../lib/api';
+import { fetchSectors, doSpin, confirmSpin, type Sector, type SpinResponse, type SectorsResponse } from '../lib/api';
 
 interface WheelProps {
   lotteryId: string;
@@ -35,6 +35,11 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
   const [spinsLeft, setSpinsLeft] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  
+  // Новые состояния для лимита
+  const [maxWinsPerDay, setMaxWinsPerDay] = useState<number>(0);
+  const [activeFulfillments, setActiveFulfillments] = useState<number>(0);
+  const [canSpin, setCanSpin] = useState<boolean>(true);
 
   // 🛠 ИСПРАВЛЕНО: добавлены начальные значения для useRef, чтобы удовлетворить TypeScript
   const clickSoundRef = useRef(new ClickSound());
@@ -46,7 +51,13 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
 
   useEffect(() => {
     fetchSectors(lotteryId)
-      .then((data) => setSectors(data))
+      .then((data: SectorsResponse) => {
+        setSectors(data.sectors);
+        setSpinsLeft(data.spins_left);
+        setMaxWinsPerDay(data.max_wins_per_day);
+        setActiveFulfillments(data.active_fulfillments);
+        setCanSpin(data.can_spin);
+      })
       .catch(() => setError('Не удалось загрузить сектора'));
   }, [lotteryId]);
 
@@ -73,7 +84,7 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
 
 
   const handleSpin = async () => {
-    if (spinning) return;
+    if (spinning || !canSpin) return;
     setError(null);
     setResult(null);
     setSpinning(true);
@@ -149,7 +160,12 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
       };
       animationFrameRef.current = requestAnimationFrame(animate);
     } catch (e: any) {
-      setError(e.response?.data || 'Ошибка вращения');
+      if (e.response?.status === 429 && e.response?.data?.limit_reached) {
+        setCanSpin(false);
+        setError('Лимит активных подарков исчерпан. Крутить можно после исполнения хотя бы одного подарка.');
+      } else {
+        setError(e.response?.data || 'Ошибка вращения');
+      }
       setSpinning(false);
     }
   };
@@ -217,11 +233,17 @@ export function Wheel({ lotteryId, lotteryName }: WheelProps) {
         </svg>
       </div>
 
-      <button onClick={handleSpin} disabled={spinning || spinsLeft === 0} style={{ marginTop: 24, padding: '14px 40px', fontSize: 18, fontWeight: 'bold', borderRadius: 12, border: 'none', background: spinning || spinsLeft === 0 ? '#ccc' : 'linear-gradient(135deg, #4ECDC4 0%, #45B7AA 100%)', color: '#fff', cursor: spinning || spinsLeft === 0 ? 'not-allowed' : 'pointer', boxShadow: spinning || spinsLeft === 0 ? 'none' : '0px 4px 12px rgba(78, 205, 196, 0.4)', transition: 'all 0.2s ease' }}>
-        {spinning ? 'Крутится...' : spinsLeft === 0 ? 'Попытки закончились' : '🎡 Крутить колесо'}
+      <button onClick={handleSpin} disabled={spinning || spinsLeft === 0 || !canSpin} style={{ marginTop: 24, padding: '14px 40px', fontSize: 18, fontWeight: 'bold', borderRadius: 12, border: 'none', background: spinning || spinsLeft === 0 || !canSpin ? '#ccc' : 'linear-gradient(135deg, #4ECDC4 0%, #45B7AA 100%)', color: '#fff', cursor: spinning || spinsLeft === 0 || !canSpin ? 'not-allowed' : 'pointer', boxShadow: spinning || spinsLeft === 0 || !canSpin ? 'none' : '0px 4px 12px rgba(78, 205, 196, 0.4)', transition: 'all 0.2s ease' }}>
+        {spinning ? 'Крутится...' : spinsLeft === 0 ? 'Попытки закончились' : !canSpin ? '🔒 Лимит активных подарков' : '🎡 Крутить колесо'}
       </button>
 
       {spinsLeft !== null && <div style={{ marginTop: 12, fontSize: 15, color: '#555', fontWeight: 500 }}>Осталось попыток: <strong>{spinsLeft}</strong></div>}
+      
+      {maxWinsPerDay > 0 && (
+        <div style={{ marginTop: 8, fontSize: 14, color: '#666', fontWeight: 500 }}>
+          Активных подарков: <strong>{activeFulfillments}</strong> / <strong>{maxWinsPerDay}</strong>
+        </div>
+      )}
 
       {result && (
         <div style={{ marginTop: 20, padding: 16, borderRadius: 12, textAlign: 'center', maxWidth: 300, background: result.is_free_spin || result.already_won ? '#FFF3CD' : '#D4EDDA', border: result.is_free_spin || result.already_won ? '1px solid #FFEEBA' : '1px solid #C3E6CB' }}>

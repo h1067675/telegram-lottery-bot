@@ -3,6 +3,7 @@ package spin
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"lottery-bot/internal/domain"
 	"math/big"
@@ -11,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
+
+var ErrFulfillmentLimitReached = errors.New("достигнут лимит активных подарков. Дождитесь исполнения хотя бы одного")
 
 type Service struct {
 	repo     *Repository
@@ -29,13 +32,14 @@ type SpinsDepletedNotifier interface {
 
 // 🚀 ДОБАВЛЕНО: SectorID в ответ, чтобы фронтенд точно знал, на каком секторе остановиться
 type SpinResponse struct {
-	SpinID      int64   `json:"spin_id"`
-	SectorID    int64   `json:"sector_id"` // <-- ДОБАВЛЕНО
-	TargetAngle float64 `json:"target_angle"`
-	PrizeName   string  `json:"prize_name"`
-	IsFreeSpin  bool    `json:"is_free_spin"`
-	SpinsLeft   int     `json:"spins_left"`
-	AlreadyWon  bool    `json:"already_won"`
+	SpinID       int64   `json:"spin_id"`
+	SectorID     int64   `json:"sector_id"` // <-- ДОБАВЛЕНО
+	TargetAngle  float64 `json:"target_angle"`
+	PrizeName    string  `json:"prize_name"`
+	IsFreeSpin   bool    `json:"is_free_spin"`
+	SpinsLeft    int     `json:"spins_left"`
+	AlreadyWon   bool    `json:"already_won"`
+	LimitReached bool    `json:"limit_reached"`
 }
 
 func (s *Service) DoSpin(ctx context.Context, lotteryID uuid.UUID, receiverTelegramID int64) (SpinResponse, error) {
@@ -56,7 +60,20 @@ func (s *Service) DoSpin(ctx context.Context, lotteryID uuid.UUID, receiverTeleg
 		return SpinResponse{}, err
 	}
 
-	// 3. Загружаем сектора
+	// 3. Проверка лимита активных подарков
+	if lottery.MaxWinsPerDay > 0 {
+		activeFulfillments, err := s.repo.CountActiveFulfillments(ctx, lotteryID)
+		if err != nil {
+			return SpinResponse{}, err
+		}
+		if activeFulfillments >= lottery.MaxWinsPerDay {
+			return SpinResponse{
+				LimitReached: true,
+			}, ErrFulfillmentLimitReached
+		}
+	}
+
+	// 4. Загружаем сектора
 	sectors, err := s.repo.GetSectors(ctx, lotteryID)
 	if err != nil {
 		return SpinResponse{}, err
@@ -113,13 +130,14 @@ func (s *Service) DoSpin(ctx context.Context, lotteryID uuid.UUID, receiverTeleg
 	}
 
 	return SpinResponse{
-		SpinID:      spin.ID,
-		SectorID:    sector.ID,
-		TargetAngle: targetAngle,
-		PrizeName:   sector.PrizeName,
-		IsFreeSpin:  sector.IsFreeSpin || alreadyWon,
-		AlreadyWon:  alreadyWon, // <-- ДОБАВЛЕНО
-		SpinsLeft:   spinsLeft,
+		SpinID:       spin.ID,
+		SectorID:     sector.ID,
+		TargetAngle:  targetAngle,
+		PrizeName:    sector.PrizeName,
+		IsFreeSpin:   sector.IsFreeSpin || alreadyWon,
+		AlreadyWon:   alreadyWon,
+		SpinsLeft:    spinsLeft,
+		LimitReached: false,
 	}, nil
 }
 
